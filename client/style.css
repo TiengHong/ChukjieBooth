@@ -1,0 +1,54 @@
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#060a1c;overflow:hidden}
+body{font:700 20px/1.35 "Black Han Sans","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:#fff;word-break:keep-all;user-select:none}
+#st{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#12205a}
+#st svg{display:block}a{color:inherit;text-decoration:none;cursor:pointer}.ab{position:absolute}
+.o{font-weight:900;text-shadow:-2px -2px 0 #10131f,2px -2px 0 #10131f,-2px 2px 0 #10131f,2px 2px 0 #10131f,0 4px 0 #10131f}
+.ctr{display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column}
+.bg{position:absolute;inset:0;background:linear-gradient(#17318f,#0c1a55)}
+.btn{display:flex;align-items:center;justify-content:center;border-radius:16px;font-weight:900;border:3px solid #10131f;box-shadow:inset 0 4px 0 #ffffff66,inset 0 -7px 0 #0003,0 4px 0 #0006}
+.btn:active,.tap:active{transform:translateY(3px)}
+.y{background:linear-gradient(#ffc93a 50%,#f7a600 50%)}.blu{background:linear-gradient(#55a8ff 50%,#2f82ee 50%)}.red{background:linear-gradient(#ff6a6a 50%,#e03c45 50%)}.gry{background:linear-gradient(#7486ad 50%,#5c6d93 50%)}.gre{background:linear-gradient(#6fd35c 50%,#4bb53b 50%)}
+/* 카드 */
+.k{position:relative;display:block;aspect-ratio:3/4;border:4px solid #10131f;border-radius:13px;background:var(--k);padding:4px;box-shadow:0 5px 0 #0006}
+.k svg{width:100%;height:100%;border-radius:6px}.k em{position:absolute;left:-9px;top:-11px;width:40px;height:44px;color:#fff;font:900 23px/42px "Malgun Gothic",sans-serif;text-align:center;background:radial-gradient(circle at 35% 30%,#ff8bf5,#c01fc9 60%,#8f0f9c);border:3px solid #10131f;border-radius:50% 50% 50% 50%/64% 64% 36% 36%;text-shadow:0 2px 0 #5c0766}
+.k.off{filter:grayscale(1) brightness(.65)}.k.sel{box-shadow:0 0 0 5px #fff,0 0 26px 8px #ff8bf5;transform:translateY(-16px)}
+.k.q{background:#26376f;border-style:dashed;border-color:#5d75c4;display:grid;place-items:center;font-size:44px;box-shadow:none}
+.k.sm em{width:26px;height:28px;font-size:15px;line-height:25px;left:-6px;top:-7px;border-width:2px}.k.sm{border-width:3px;border-radius:9px;padding:2px}
+/* 메인 */
+.ib{position:absolute;top:96px;width:78px;height:78px;background:linear-gradient(#2c4f9e,#1c2f70);border:2px solid #69a4ee;border-radius:8px;display:grid;place-items:center;font-size:13px}
+.nav{position:absolute;left:0;right:0;bottom:0;height:124px;background:linear-gradient(#5a6f92,#394a6c);border-top:3px solid #7d93b8;display:grid;grid-template-columns:40px 120px 123px 234px 121px 122px 40px}
+.nav>*{border-right:2px solid #2d3b59;display:grid;place-items:center}.nav .on{background:linear-gradient(#6d95c8,#4a6f9f)}
+/* 내 카드, 내 덱 */
+.cl{display:grid;grid-template-columns:repeat(4,1fr);gap:30px 28px}.cd{position:relative;display:block}.cd .k{box-shadow:0 0 0 3px var(--g),0 0 14px 3px var(--g),0 6px 0 3px #0005}
+.cd b{position:absolute;left:8px;right:8px;bottom:8px;height:38px;border-radius:0 0 6px 6px;background:var(--n);font-size:21px;line-height:36px;text-align:center;white-space:nowrap}
+.sc{overflow-y:auto;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+/* 관리자 */
+.adm{position:absolute;inset:0;background:#e9eef9;color:#16203c;display:flex;flex-direction:column;font-weight:700;font-size:20px}
+.hd{color:#fff;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;font-size:25px;font-weight:900}
+.row{display:grid;grid-template-columns:78px 1fr;gap:18px;padding:15px 22px;background:#fff;margin:10px 14px 0;border-radius:14px}
+.hp{height:20px;background:#d4dbea;border-radius:5px;overflow:hidden;margin:6px 0 10px}.hp i{display:block;height:100%}
+.bs{display:flex;flex-wrap:wrap;gap:9px;align-items:center}.b{border:2px solid #7d89a8;border-radius:10px;padding:10px 15px;font-size:18px;background:#fff;color:#16203c}.b.on{background:#e03c45;border-color:#e03c45;color:#fff}.b.sp{border-color:#b01ca6;color:#b01ca6}.b.p{background:#2f6fe0;border-color:#2f6fe0;color:#fff}
+.dt{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#37a84b;color:#fff;font-size:17px}.dt.x{background:#e03c45}
+@media(prefers-reduced-motion:no-preference){.bob{animation:b 2.4s ease-in-out infinite alternate}@keyframes b{to{transform:translateY(-7px)}}.ld{animation:l 2s linear forwards}@keyframes l{from{width:5%}to{width:100%}}}
+/* 카드 사진, 공통 */
+.k img{display:block;width:100%;height:100%;object-fit:cover;border-radius:6px}
+a,label,.b,.tile{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.b.dis,.btn.dis{opacity:.45;pointer-events:none}
+.lost{position:absolute;left:0;right:0;top:0;z-index:30;background:#c0202c;color:#fff;text-align:center;padding:12px;font-size:22px}
+.toast{position:absolute;left:50%;top:560px;transform:translateX(-50%);z-index:31;background:#10131ff2;border:3px solid #ffd34d;border-radius:16px;padding:16px 26px;font-size:25px;width:max-content;max-width:86%;text-align:center;pointer-events:none}
+.pop{position:absolute;inset:0;background:#050a1ebf}
+/* 전투 화면 */
+.board{position:absolute;border:4px solid var(--d);border-radius:14px;background:repeating-linear-gradient(90deg,#0000 0 78px,#0002 78px 81px),linear-gradient(var(--l),var(--c) 22%,var(--c) 80%,var(--d));box-shadow:inset 0 4px 0 #fff4,0 6px 0 #0006}
+.hand{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}
+.hand .k,.next .k{transition:transform .12s}
+.hand .k em,.next .k em{left:50%;top:auto;bottom:-25px;margin-left:-22px;width:44px;height:48px;font-size:25px;line-height:45px}
+.next .k em{bottom:-17px;margin-left:-15px;width:30px;height:33px;font-size:17px;line-height:29px;border-width:2px}
+.tile{fill:#fff;fill-opacity:.22;stroke:#fff;stroke-width:4;stroke-dasharray:12 9}.tile:active{fill:#ff8bf5;fill-opacity:.6}
+.fx{pointer-events:none}
+.note{position:absolute;left:150px;width:500px;text-align:center;background:#10131fe6;border:3px solid #ffd34d;border-radius:16px;padding:14px 18px;font-size:24px;pointer-events:none}
+/* 관리자 */
+.adm input{font:inherit;width:100%;border:2px solid #7d89a8;border-radius:10px;padding:8px 10px;color:#16203c;background:#fff}
+.adm .scroll{flex:1;min-height:0;overflow-y:auto;padding-bottom:10px}
+.b.on2{background:#2f9a43;border-color:#2f9a43;color:#fff}.b.warn{border-color:#c0202c;color:#c0202c}.b.arm{background:#c0202c;border-color:#c0202c;color:#fff}
+.tag{display:inline-block;border-radius:20px;padding:1px 12px;font-size:15px;color:#fff}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:p 1s ease-in-out infinite alternate}@keyframes p{to{opacity:.45}}}

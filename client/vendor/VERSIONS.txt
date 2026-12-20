@@ -1,0 +1,12 @@
+인터넷 없이 쓰려고 npm 패키지에서 그대로 복사한 파일입니다. 빌드 과정은 없습니다.
+
+preact.module.js   preact 10.29.8   dist/preact.module.js
+hooks.module.js    preact 10.29.8   hooks/dist/hooks.module.js
+htm.module.js      htm 3.1.1        dist/htm.module.js
+
+고친 곳 두 가지:
+- hooks.module.js 의 import 주소 "preact" 를 "./preact.module.js" 로 바꿨습니다.
+  그래야 브라우저가 인터넷 없이 찾고, Preact가 한 번만 로드됩니다.
+- 파일 끝의 sourceMappingURL 줄을 지웠습니다(.map 파일을 넣지 않았으므로).
+
+화면 코드는 ui.js 한 곳에서만 이 파일들을 불러옵니다.
