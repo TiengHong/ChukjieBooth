@@ -66,11 +66,12 @@ export function CardsAdmin() {
   const [src, setSrc] = useState(null); // 방금 고른 원본 사진: { img, view }
   const [crop, setCrop] = useState(false);
   const [msg, setMsg] = useState('');
-  const c = cardOf(id), locked = S.phase !== 'lobby';
+  const [ask, setAsk] = useState(false); // 지우기 전에 한 번 더 묻는 중
+  const c = cardOf(id) ?? S.cards[0], locked = S.phase !== 'lobby'; // 고른 카드가 지워졌으면 첫 카드
   const dirty = photo !== undefined || Object.keys(values).length > 0;
   const choose = (next) => {
     if (src) URL.revokeObjectURL(src.img.src);
-    setId(next), setValues({}), setPhoto(undefined), setSrc(null), setMsg('');
+    setId(next), setValues({}), setPhoto(undefined), setSrc(null), setMsg(''), setAsk(false);
   };
   const pick = async (e) => {
     const file = e.target.files[0];
@@ -97,17 +98,43 @@ export function CardsAdmin() {
     setValues(next), setMsg('');
   };
   const save = async () => {
-    const ack = await cmd('spec', { card: id, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Number(v)])), ...(photo === undefined ? {} : { photo: photo && base64(photo) }) }, { quiet: true });
+    const ack = await cmd('spec', { card: c.id, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Number(v)])), ...(photo === undefined ? {} : { photo: photo && base64(photo) }) }, { quiet: true });
     if (ack.ok) setValues({}), setPhoto(undefined);
     setMsg(ack.ok ? '저장했습니다. 모든 화면에 적용됩니다' : ack.reason);
   };
+  // JSON 파일로 캐릭터를 한꺼번에 추가한다
+  const addFile = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 200000) return setMsg('파일이 너무 큽니다');
+    const ack = await cmd('cards.add', { text: await file.text() }, { quiet: true });
+    setMsg(ack.ok ? `캐릭터 ${ack.data.added}명을 추가했습니다${ack.data.replaced ? `, ${ack.data.replaced}명은 새 값으로 바꿨습니다` : ''}` : ack.reason);
+  };
+  const example = async () => {
+    const ack = await cmd('cards.example', {}, { quiet: true });
+    if (!ack.ok) return setMsg(ack.reason);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([ack.data.text], { type: 'application/json' }));
+    a.download = '캐릭터-추가-예시.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const remove = async () => {
+    const ack = await cmd('cards.remove', { card: c.id }, { quiet: true });
+    setAsk(false);
+    if (ack.ok) choose(S.cards[0].id);
+    setMsg(ack.ok ? `${c.name}을(를) 지웠습니다` : ack.reason);
+  };
   return html`<div class="adm"><${Head} title="카드 관리" />
-    <div style="padding:20px 26px;display:grid;grid-template-columns:repeat(6,1fr);gap:14px 18px;text-align:center;font-size:14px">
+    <div class="bs" style="padding:14px 26px 0;font-size:17px"><label class=${`b ${locked ? 'dis' : ''}`}>JSON 파일로 캐릭터 추가<input type="file" accept=".json,application/json" disabled=${locked} onChange=${addFile} style="position:absolute;width:1px;height:1px;opacity:0" /></label>
+      <a class="b" onClick=${example}>예시 파일 받기</a></div>
+    <div class="scroll" style="padding:20px 26px;display:grid;grid-template-columns:repeat(6,1fr);align-content:start;gap:14px 18px;text-align:center;font-size:14px">
       ${S.cards.map((x) => html`<a key=${x.id} aria-label=${x.name} aria-current=${x.id === id} onClick=${() => choose(x.id)}><${Card} id=${x.id} cls="sm" style=${x.id === id ? 'outline:5px solid #2f6fe0;outline-offset:2px' : ''} />
         <span style="display:block;margin-top:6px;white-space:nowrap">${x.name}</span></a>`)}</div>
-    <div style="margin-top:auto;background:#fff;border-top:3px solid #cdd6e8;padding:22px 26px;display:grid;grid-template-columns:190px 1fr;gap:26px">
-      <span><${Card} id=${id} photo=${photo} /></span>
-      <div><b style="font-size:30px">${c.name}</b> <span style="font-size:16px;color:#5a6684">${KIND[c.kind]}${c.unit !== c.name ? ` · 전장 이름: ${c.unit}` : ''}</span>
+    <div style="background:#fff;border-top:3px solid #cdd6e8;padding:22px 26px;display:grid;grid-template-columns:190px 1fr;gap:26px">
+      <span><${Card} id=${c.id} photo=${photo} /></span>
+      <div><b style="font-size:30px">${c.name}</b> <span style="font-size:16px;color:#5a6684">${KIND[c.kind]}${c.unit !== c.name ? ` · 전장 이름: ${c.unit}` : ''}${c.added ? ` · 추가한 캐릭터 · 맡는 장치 ID: ${String(c.slot).padStart(3, '0')}` : ''}</span>
         ${locked && html`<div style="color:#c0202c;margin-top:6px">경기 중에는 바꿀 수 없습니다. 대기 화면에서 고치세요.</div>`}
         <div class="bs" style="margin:10px 0"><label class=${`b p ${locked ? 'dis' : ''}`}>사진 선택<input type="file" accept="image/*" disabled=${locked} onChange=${pick} style="position:absolute;width:1px;height:1px;opacity:0" /></label>
           <a class=${`b ${src && !locked ? '' : 'dis'}`} onClick=${() => setCrop(true)}>위치·크기 맞추기</a>
@@ -115,6 +142,9 @@ export function CardsAdmin() {
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px 10px;font-size:15px;color:#5a6684">
           ${c.fields.map((f) => html`<label key=${id + f.key}>${f.label}<input type="number" inputmode="decimal" min=${f.min} max=${f.max} step=${f.step} disabled=${locked} value=${values[f.key] ?? f.value} onInput=${(e) => type(f.key, e.target.value, f)} style=${`margin-top:3px;${f.key in values ? 'border-color:#b01ca6;background:#fbeaff' : ''}`} /></label>`)}</div>
         <div class="bs" style="margin-top:14px"><a class=${`b ${dirty && !locked ? '' : 'dis'}`} onClick=${save} style=${`background:${dirty ? '#b01ca6' : '#c3cbdc'};border-color:${dirty ? '#b01ca6' : '#c3cbdc'};color:#fff`}>저장하고 모든 화면에 적용</a>
+          ${c.added && !locked && (ask
+            ? html`<a class="b" style="background:#c0202c;border-color:#c0202c;color:#fff" onClick=${remove}>정말 지우기</a><a class="b" onClick=${() => setAsk(false)}>취소</a>`
+            : html`<a class="b" onClick=${() => setAsk(true)}>이 캐릭터 지우기</a>`)}
           <span role="status" style="font-size:17px">${msg || (dirty ? '아직 저장하지 않았습니다' : '')}</span></div>
       </div></div>
     ${crop && src && html`<${Crop} img=${src.img} start=${src.view} onDone=${cropped} onCancel=${() => setCrop(false)} />`}</div>`;

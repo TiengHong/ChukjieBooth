@@ -27,7 +27,7 @@
   "hitBuzzGapSec": 0.5,
   "deviceLostSec": 6,
   "adminLostSec": 5,
-  "pairs": [["minipekka", "pekka"], ["giant", "bowler"], ["hog", "barbbarrel"], ["goblinbarrel", "goblincage"]],
+  "pairs": [["minipekka", "pekka"], ["giant", "bowler"], ["hog", "barbbarrel"]],
   "roles": [
     { "slot": 1, "units": ["knight"] },
     { "slot": 2, "units": ["valkyrie"] },
@@ -40,7 +40,7 @@
     { "slot": 9, "units": ["giant", "bowler"] },
     { "slot": 10, "units": ["hog", "barbarian"] },
     { "slot": 11, "units": ["babydragon"] },
-    { "slot": 12, "units": ["goblinbarrel", "brawler"] }
+    { "slot": 12, "units": ["goblinbarrel"] }
   ],
   "spareDevices": [13, 14]
 }

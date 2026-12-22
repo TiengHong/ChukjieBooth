@@ -265,26 +265,69 @@ test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통
   assert.deepEqual([barb.card, barb.team, barb.st, barb.tile, barb.hp, barb.slot], ['barbarian', 'red', 'moving', 'C3', 716, 10]);
 });
 
-test('건물: 수명에 맞춰 줄고, 뇌전탑은 공격하고, 고블린 우리는 싸움꾼을 내보낸다', () => {
-  const e = battle(['tesla', 'goblincage', 'knight', 'archer', 'valkyrie'], ['giant']);
+test('건물: 수명에 맞춰 줄고, 뇌전탑은 공격한다', () => {
+  const e = battle(['tesla', 'knight', 'archer', 'valkyrie'], ['giant']);
   e.play('blue', 'tesla', 'A2');
-  e.state.teams.blue.elixir = 10;
-  e.play('blue', 'goblincage', 'B2');
-  assert.equal(e.state.perf[12].st, 'caged');
   const d = put(e, 'red', 'giant', 'A4');
   e.attack('red', `b${e.state.buildings[0].uid}`, d, true);
   run(e, 10);
   assert.equal(unit(e, d).hp, 3968 - 200 * 10);
-  assert.ok(Math.abs(e.state.buildings[1].hp - 780 / 2) < 0.01);
+  assert.ok(Math.abs(e.state.buildings[0].hp - 1182 * 15 / 25) < 0.01);
   for (const c of ['knight', 'archer']) put(e, 'blue', c, 'C1');
   e.state.teams.blue.elixir = 10;
-  assert.match(e.blockReason('blue', 'valkyrie'), /3명/); // 우리 안의 싸움꾼도 1명
-  run(e, 10.1);
-  assert.equal(e.state.buildings.length, 1);
-  const brawler = e.state.units.find((u) => u.card === 'brawler');
-  assert.deepEqual([brawler.st, brawler.tile, brawler.hp, e.state.perf[12].st], ['moving', 'B2', 1121, 'moving']);
-  run(e, 5);
+  assert.equal(e.blockReason('blue', 'valkyrie'), null); // 건물은 3명에 세지 않는다
+  run(e, 15.1);
   assert.equal(e.state.buildings.length, 0);
+});
+
+test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 적힌 장치(slot)의 사람이 맡는다', () => {
+  const c = book();
+  const slots = settings.roles.map((r) => r.slot);
+  const wizard = { name: '마법사', slot: 4, elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all', area: true };
+  const bad = (cards, re) => assert.throws(() => c.addMany(JSON.stringify({ cards }), slots), re);
+  assert.throws(() => c.addMany('{ "cards": [', slots), /읽을 수 없습니다/);
+  bad([], /한 명 이상/);
+  bad([{ ...wizard, name: '기사' }], /이미 있는/);
+  bad([{ ...wizard, name: '고블린' }], /이미 있는/); // 전장 이름과도 겹치면 안 된다
+  bad([{ ...wizard, slot: 13 }], /slot/);
+  bad([{ ...wizard, hp: '754' }], /hp/);
+  bad([{ ...wizard, attackSec: 0 }], /attackSec/);
+  bad([{ ...wizard, targets: 'sky' }], /targets/);
+  bad([{ ...wizard, hpp: 1 }], /모르는 항목.*hpp/);
+  bad([wizard, { ...wizard, hp: 1 }], /두 번/);
+  bad([wizard, { ...wizard, name: '미니언', elixir: 11 }], /2번째 캐릭터\(미니언\).*elixir/);
+  assert.equal(c.list().length, defaults.cards.length); // 하나라도 틀리면 아무것도 안 들어간다
+
+  assert.deepEqual(c.addMany(JSON.stringify({ cards: [wizard, { name: '미니언', slot: 11, elixir: 3, hp: 252, damage: 107, attackSec: 1, targets: '모두', flying: true }] }), slots), { added: 2, replaced: 0, changed: [] });
+  const w = c.list().find((x) => x.name === '마법사');
+  assert.deepEqual([w.id, w.no, w.kind, w.rarity, c.get('x2').targets, c.get('x2').flying], ['x1', 23, 'unit', 'C', 'all', true]);
+  c.edit('x1', { hp: 800 });
+  assert.equal(c.get('x1').hp, 800);
+  assert.deepEqual(c.addMany([{ ...wizard, hp: 700 }], slots), { added: 0, replaced: 1, changed: ['x1'] });
+  assert.deepEqual([c.get('x1').hp, c.get('x1').no, c.added.length], [700, 23, 2]);
+
+  // 다시 켜도 남고, 전장에서는 slot 4의 사람이 맡는다. 그 사람이 나가 있으면 같은 사람의 다른 캐릭터는 못 낸다.
+  const again = new CardBook(defaults, c.edits, JSON.parse(JSON.stringify(c.added)));
+  const e = new Engine({ cards: again, settings, today: () => '2026-12-20' });
+  e.ready('blue');
+  e.ready('red');
+  e.tick(settings.loadingSec + 0.01);
+  assert.ok(e.state.draft.pool.every((id) => again.get(id)));
+  while (e.state.phase === 'draft') {
+    e.pick('blue', e.draftOptions('blue')[0]);
+    e.pick('red', e.draftOptions('red')[0]);
+  }
+  Object.assign(e.state.teams.blue, { hand: ['x1', 'musketeer', 'knight', 'log'], queue: ['archer', 'arrows', 'tesla', 'fireball'], elixir: 10 });
+  e.deploy('blue', true);
+  e.deploy('red', true);
+  e.play('blue', 'x1', 'B2');
+  const u = e.state.units.at(-1);
+  assert.deepEqual([u.card, u.slot, u.hp, e.state.perf[4].st, e.unitName('x1')], ['x1', 4, 700, 'moving', '마법사']);
+  assert.match(e.blockReason('blue', 'musketeer'), /대기석/);
+
+  again.remove('x2');
+  assert.equal(again.get('x2'), undefined);
+  assert.throws(() => again.remove('knight'), /추가한 캐릭터만/);
 });
 
 test('왕 타워가 무너지면 즉시 끝난다', () => {
@@ -326,7 +369,7 @@ test('되돌리기: 공격 켜기·끄기, 피해, 최근 10개', () => {
   const p = put(e, 'red', 'prince', 'B4');
   e.attack('blue', m, k, true);
   e.attack('blue', m, v, true);
-  assert.match(e.undo('blue'), /미니페카 → 발키리/);
+  assert.match(e.undo('blue'), /미니 P\.E\.K\.K\.A → 발키리/);
   assert.deepEqual(e.state.links.map((l) => l.t), [k]); // 꺼졌던 기사 공격이 돌아온다
   e.attack('blue', m, k, false);
   e.undo('blue');

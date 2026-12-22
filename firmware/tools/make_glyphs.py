@@ -107,6 +107,10 @@ def xbm(img):
 
 def card_names():
     cards = json.loads((ROOT / 'server' / 'defaults' / 'cards.json').read_text(encoding='utf-8'))['cards']
+    # 관리자 화면에서 JSON 파일로 추가한 캐릭터도 있으면 넣는다 (이 PC의 server/data 에만 있다)
+    saved = ROOT / 'server' / 'data' / 'cards.json'
+    if saved.exists():
+        cards = cards + json.loads(saved.read_text(encoding='utf-8')).get('added', [])
     people = {c['no']: c.get('unitName') or c['name'] for c in cards if c['kind'] in ('unit', 'summon')}
     return [people.get(no) for no in range(max(people) + 1)]
 

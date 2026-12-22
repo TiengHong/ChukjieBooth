@@ -3,7 +3,7 @@
 // 화면은 명령만 보내고, 누가 무엇을 할 수 있는지는 여기서 검사한다.
 const { WebSocketServer } = require('ws');
 const { Reject, TEAMS, TOWER_SIDES, TEAM_NAME } = require('../game/engine');
-const { fields } = require('../game/cards');
+const { fields, EXAMPLE } = require('../game/cards');
 const images = require('../store/images');
 
 const PHOTO_LIMIT = { maxBytes: 300_000, maxWidth: 600, maxHeight: 800 };
@@ -37,6 +37,9 @@ const COMMANDS = {
   lobby: ['admin', (h) => h.engine.toLobby()],
 
   spec: ['admin', (h, c, a) => h.saveCard(a)],
+  'cards.add': ['admin', (h, c, a) => h.addCards(a)],
+  'cards.example': ['admin', () => ({ text: JSON.stringify(EXAMPLE, null, 2) })],
+  'cards.remove': ['admin', (h, c, a) => h.removeCard(a)],
   arena: ['admin', (h, c, a) => h.saveArena(a)],
 
   'dev.find': ['admin', (h, c, a) => h.wrists.find(Number(a.slot))],
@@ -147,7 +150,7 @@ class Hub {
   // ───── 사진과 스펙 ─────
 
   #saveMeta() {
-    this.store.write('cards.json', { edits: this.cards.edits, photos: this.photos });
+    this.store.write('cards.json', { edits: this.cards.edits, photos: this.photos, added: this.cards.added });
     this.cardsView = null;
   }
 
@@ -164,6 +167,32 @@ class Hub {
       this.store.removePhoto(card);
       delete this.photos[card];
     }
+    this.#saveMeta();
+  }
+
+  // JSON 파일로 캐릭터를 한꺼번에 추가한다
+  addCards({ text }) {
+    if (this.engine.state.phase !== 'lobby') no('카드는 대기 중에만 바꿀 수 있습니다');
+    if (typeof text !== 'string' || text.length > 200000) no('파일이 너무 큽니다');
+    let done;
+    try {
+      done = this.cards.addMany(text, this.settings.roles.map((r) => r.slot));
+    } catch (err) {
+      no(err.message);
+    }
+    this.#saveMeta();
+    return { added: done.added, replaced: done.replaced };
+  }
+
+  removeCard({ card }) {
+    if (this.engine.state.phase !== 'lobby') no('카드는 대기 중에만 바꿀 수 있습니다');
+    if (!this.cards.isAdded(card)) no('JSON으로 추가한 캐릭터만 지울 수 있습니다');
+    this.cards.remove(card);
+    if (this.photos[card]) {
+      this.store.removePhoto(card);
+      delete this.photos[card];
+    }
+    for (const t of ['blue', 'red']) Object.assign(this.engine.state.teams[t], { deck: [], hand: [], queue: [] }); // 지난 경기 덱에 남아 있을 수 있다
     this.#saveMeta();
   }
 
@@ -187,7 +216,7 @@ class Hub {
   #cards() {
     this.cardsView ??= this.cards.list().map((c) => {
       const p = this.photos[c.id];
-      return { id: c.id, no: c.no, name: c.name, unit: c.unitName ?? c.name, kind: c.kind, rarity: c.rarity, elixir: c.elixir ?? null, photo: p ? `/photos/${c.id}.${p.ext}?v=${p.v}` : null, fields: fields(c) };
+      return { id: c.id, no: c.no, name: c.name, unit: c.unitName ?? c.name, kind: c.kind, rarity: c.rarity, elixir: c.elixir ?? null, slot: c.slot ?? null, added: this.cards.isAdded(c.id), photo: p ? `/photos/${c.id}.${p.ext}?v=${p.v}` : null, fields: fields(c) };
     });
     return this.cardsView;
   }
@@ -261,7 +290,7 @@ class Hub {
       };
       if (c.page === 'devices') {
         const v = this.wrists.view();
-        const names = new Map(this.settings.roles.map((r) => [r.slot, r.units.map((u) => e.unitName(u))]));
+        const names = new Map(this.settings.roles.map((r) => [r.slot, [...r.units.map((u) => e.unitName(u)), ...this.cards.added.filter((c) => c.slot === r.slot).map((c) => c.name)]]));
         out.devs = { ...v, list: v.list.map((d) => ({ ...d, names: names.get(d.slot) })) };
       }
     }

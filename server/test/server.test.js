@@ -227,6 +227,18 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   assert.match((await admin.cmd('spec', { card: 'knight', values: { hp: 1700 } })).reason, /대기 중에만/);
   await admin.ok('end');
   await admin.ok('spec', { card: 'knight', photo: null });
+  // JSON 파일로 캐릭터 추가: 관리자만, 틀리면 이유를 알려 주고, 지우면 사진도 지운다
+  const file = JSON.stringify({ cards: [{ name: '마법사', slot: 4, elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all' }] });
+  assert.match((await t.blue.cmd('cards.add', { text: file })).reason, /로그인/);
+  assert.match((await admin.cmd('cards.add', { text: file.replace('754', '0') })).reason, /마법사.*hp/);
+  assert.deepEqual((await admin.ok('cards.add', { text: file })), { added: 1, replaced: 0 });
+  assert.match((await admin.ok('cards.example')).text, /"cards"/);
+  await t.tv.until((s) => s.cards.some((c) => c.id === 'x1' && c.name === '마법사' && c.added && c.slot === 4), '추가한 캐릭터가 모든 화면에');
+  await admin.ok('cards.add', { text: file.replace('마법사', '지울 사람') });
+  await admin.ok('spec', { card: 'x2', photo: png(300, 400) });
+  await admin.ok('cards.remove', { card: 'x2' });
+  assert.equal((await fetch(`http://127.0.0.1:${app.port}/photos/x2.png`)).status, 404);
+  assert.match((await admin.cmd('cards.remove', { card: 'knight' })).reason, /추가한 캐릭터만/);
   assert.equal((await fetch(`http://127.0.0.1:${app.port}/photos/knight.png`)).status, 404);
   admin.ws.close();
   await done(app, t);
@@ -234,6 +246,7 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   const tv = await screen(again.port, { role: 'tv' });
   assert.equal(tv.state.cards.find((c) => c.id === 'knight').fields.find((f) => f.key === 'hp').value, 1800);
   assert.equal(tv.state.arena.k, 120);
+  assert.deepEqual(tv.state.cards.filter((c) => c.added).map((c) => [c.id, c.name]), [['x1', '마법사']]);
   tv.ws.close();
   await again.close();
 });
@@ -243,7 +256,7 @@ test('손목 장치 관리: 끊김, 화면 다름, 찾기, 예비 장치로 교�
   const t = await table(app);
   const dev = await screen(app.port, { role: 'admin', token: t.token, page: 'devices' });
   await dev.until((s) => s.devs.list.every((d) => d.status === 'ok' && d.fake), '12개 연결');
-  assert.deepEqual([dev.state.devs.relay.mode, dev.state.devs.list[2].names, dev.state.devs.spares.map((d) => d.dev)], ['fake', ['페카', '미니페카'], [13, 14]]);
+  assert.deepEqual([dev.state.devs.relay.mode, dev.state.devs.list[2].names, dev.state.devs.spares.map((d) => d.dev)], ['fake', ['P.E.K.K.A', '미니 P.E.K.K.A'], [13, 14]]);
   await dev.ok('dev.find', { slot: 3 });
   await dev.until((s) => s.devs.list[2].vibe === 6, '찾기 진동');
   await dev.ok('dev.fake', { dev: 3, action: 'power' });

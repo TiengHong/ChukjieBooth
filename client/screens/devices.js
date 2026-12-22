@@ -4,7 +4,7 @@ import { S, cmd, toast } from '../net.js';
 import { Head } from './admin.js';
 
 const STATUS = { ok: ['연결됨', '#2f9a43'], lost: ['끊김', '#e03c45'], diff: ['화면 다름', '#e08a00'], low: ['배터리 부족', '#e08a00'], dup: ['ID 겹침', '#e03c45'] };
-const STATE = { idle: '대기', moving: '이동', fight: '전투', dead: '사망', caged: '우리 안' };
+const STATE = { idle: '대기', moving: '이동', fight: '전투', dead: '사망' };
 const VIBE = ['', '배치', '피격', '위험', '사망', '정지', '찾기', '다시 그리기'];
 const tileName = (n) => (n ? 'ABCD'[(n - 1) % 4] + (Math.floor((n - 1) / 4) + 1) : '');
 const cardName = (no) => S.cards.find((c) => c.no === no)?.unit ?? `카드 ${no}`;

@@ -43,12 +43,22 @@ async function start({ port = Number(process.env.PORT) || 3000, dataDir = proces
   const store = new Store(dataDir);
   const settings = loadSettings(store);
   const savedCards = store.read('cards.json', {});
-  const cards = new CardBook(require(path.join(ROOT, 'defaults', 'cards.json')), savedCards.edits);
+  const cards = new CardBook(require(path.join(ROOT, 'defaults', 'cards.json')), savedCards.edits, savedCards.added);
   const auth = new Auth(store);
 
   // 저장해 둔 경기가 있으면 이어간다. 전투 중이었다면 일시정지 상태로 연다.
   let state = store.read('state.json', null);
   if (!state || typeof state.phase !== 'string' || !state.perf || !state.teams) state = null;
+  // 카드 목록에서 빠진 카드가 저장된 경기에 남아 있으면 버린다 (대기 중이면 지난 덱만 비운다)
+  if (state) {
+    const teams = Object.values(state.teams);
+    const used = [...teams.flatMap((t) => [...(t.deck ?? []), ...(t.hand ?? []), ...(t.queue ?? [])]), ...(state.draft?.pool ?? []), ...[...(state.units ?? []), ...(state.buildings ?? []), ...(state.spells ?? [])].map((x) => x.card)];
+    if (used.some((id) => !cards.get(id))) {
+      if (state.phase === 'lobby') for (const t of teams) Object.assign(t, { deck: [], hand: [], queue: [] });
+      else state = null;
+      say('없어진 카드가 저장된 경기에 있어 ' + (state ? '지난 덱을 비웠습니다.' : '경기를 처음부터 시작합니다.'));
+    }
+  }
   const engine = new Engine({ cards, settings, state, today });
   if (state?.phase === 'battle') {
     Object.assign(engine.state, { paused: true, pauseReason: '서버가 다시 켜졌습니다. 확인한 뒤 재개하세요' });

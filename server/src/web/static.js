@@ -7,13 +7,14 @@ const TYPES = {
   html: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
+  json: 'application/manifest+json; charset=utf-8',
   png: 'image/png',
   webp: 'image/webp',
   jpg: 'image/jpeg',
 };
 // 화면 주소: 어느 것으로 들어와도 index.html 을 보낸다
 const PAGE = /^\/(|(blue|red)(\/(cards|deck|loading|draft|battle|status|result))?|admin(\/(menu|blue|red|cards|arena))?|devices|tv)$/;
-const FILE = /^\/((style\.css|app\.js|net\.js|art\.js|ui\.js)|(vendor|screens)\/[a-z0-9][a-z0-9.-]*\.js|[A-Za-z0-9-]+\.png)$/;
+const FILE = /^\/((style\.css|app\.js|net\.js|art\.js|ui\.js|manifest\.json)|(vendor|screens)\/[a-z0-9][a-z0-9.-]*\.js|[A-Za-z0-9-]+\.png)$/;
 const PHOTO = /^\/photos\/([a-z0-9]+\.(webp|png|jpg))$/;
 
 function createHandler({ publicDir, photoDir }) {

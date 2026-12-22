@@ -18,6 +18,7 @@ body{font:700 20px/1.35 "Black Han Sans","Malgun Gothic","Apple SD Gothic Neo","
 .ib{position:absolute;top:96px;width:78px;height:78px;background:linear-gradient(#2c4f9e,#1c2f70);border:2px solid #69a4ee;border-radius:8px;display:grid;place-items:center;font-size:13px}
 .nav{position:absolute;left:0;right:0;bottom:0;height:124px;background:linear-gradient(#5a6f92,#394a6c);border-top:3px solid #7d93b8;display:grid;grid-template-columns:40px 120px 123px 234px 121px 122px 40px}
 .nav>*{border-right:2px solid #2d3b59;display:grid;place-items:center}.nav .on{background:linear-gradient(#6d95c8,#4a6f9f)}
+.unable{backdrop-filter: grayscale(100%);filter: grayscale(100%);}
 /* 내 카드, 내 덱 */
 .cl{display:grid;grid-template-columns:repeat(4,1fr);gap:30px 28px}.cd{position:relative;display:block}.cd .k{box-shadow:0 0 0 3px var(--g),0 0 14px 3px var(--g),0 6px 0 3px #0005}
 .cd b{position:absolute;left:8px;right:8px;bottom:8px;height:38px;border-radius:0 0 6px 6px;background:var(--n);font-size:21px;line-height:36px;text-align:center;white-space:nowrap}

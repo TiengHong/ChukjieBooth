@@ -19,7 +19,9 @@ const canHit = (targets, cls) => targets === 'all' || (targets === 'ground' ? cl
 class Engine {
   constructor({ cards, settings, state = null, random = Math.random, today = () => '', deviceOk = () => true, onEvent = () => {} }) {
     Object.assign(this, { cards, settings, random, today, deviceOk, onEvent });
-    this.slotOf = new Map(settings.roles.flatMap((r) => r.units.map((u) => [u, r.slot])));
+    // 캐릭터를 맡는 사람(손목 장치 번호). 기본 카드는 설정의 roles, 추가한 카드는 카드에 적힌 slot
+    const roles = new Map(settings.roles.flatMap((r) => r.units.map((u) => [u, r.slot])));
+    this.slotOf = { get: (id) => roles.get(id) ?? this.cards.get(id)?.slot };
     this.state = state ?? this.#fresh();
   }
 
@@ -217,9 +219,7 @@ class Engine {
   }
 
   #people(team) {
-    const s = this.state;
-    // 고블린 우리는 안에 싸움꾼이 있어 1명으로 센다
-    return s.units.filter((u) => u.team === team).length + s.buildings.filter((b) => b.team === team && this.cards.get(b.card).summon).length;
+    return this.state.units.filter((u) => u.team === team).length;
   }
 
   // 이 카드를 지금 낼 수 없는 이유. 낼 수 있으면 null.
@@ -259,7 +259,6 @@ class Engine {
       this.#spawn(team, card.id, tile);
     } else if (card.kind === 'building') {
       s.buildings.push({ uid: ++s.seq, team, card: card.id, tile, hp: card.hp, max: card.hp, life: card.lifetimeSec });
-      if (card.summon) Object.assign(s.perf[this.slotOf.get(card.summon)], { st: 'caged', team, card: card.summon });
     } else {
       s.spells.push({ sid: ++s.seq, team, card: card.id, tile, left: this.settings.spellWindowSec, applied: [] });
       if (card.summon) this.#spawn(team, card.summon, tile);
@@ -419,8 +418,6 @@ class Engine {
     const ref = `b${b.uid}`;
     s.buildings = s.buildings.filter((x) => x !== b);
     s.links = s.links.filter((l) => l.a !== ref && l.t !== ref);
-    const summon = this.cards.get(b.card).summon;
-    if (summon) this.#spawn(b.team, summon, b.tile);
   }
 
   // 그 팀 담당 관리자가 넣은 가장 최근 입력을 되돌린다
