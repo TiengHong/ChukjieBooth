@@ -20,7 +20,6 @@
     { "id": "arrows", "name": "화살", "kind": "spell", "rarity": "C", "elixir": 3, "damage": 122, "towerDamage": 25, "waves": 3, "hits": "all" },
     { "id": "earthquake", "name": "지진", "kind": "spell", "rarity": "R", "elixir": 3, "damage": 81, "towerDamage": 49, "buildingDamage": 283, "waves": 3, "hits": "ground" },
     { "id": "fireball", "name": "파이어볼", "kind": "spell", "rarity": "R", "elixir": 4, "damage": 688, "towerDamage": 159, "waves": 1, "hits": "all" },
-    { "id": "tesla", "name": "뇌전탑", "kind": "building", "rarity": "C", "elixir": 4, "hp": 1182, "lifetimeSec": 25, "damage": 200, "attackSec": 1.0, "targets": "all" },
-    { "id": "barbarian", "name": "바바리안", "kind": "summon", "rarity": "E", "hp": 716, "damage": 306, "attackSec": 1.4, "targets": "ground" }
+    { "id": "tesla", "name": "뇌전탑", "kind": "building", "rarity": "C", "elixir": 4, "hp": 1182, "lifetimeSec": 25, "damage": 200, "attackSec": 1.0, "targets": "all" }
   ]
 }
