@@ -178,21 +178,21 @@ test('이동 시간: 어떤 캐릭터든 10초 동안 이동하고, 그 시간�
     run(e, 0.1);
     assert.deepEqual([e.state.units[0].st, e.state.units[0].left], ['fight', 0], c.name);
   }
-  // 캐릭터마다 낸 때부터 따로 센다. 통에서 나온 바바리안도 10초다. 관리자 화면에는 남은 초가 올림으로 보인다
-  const e = battle(['knight', 'archer'], ['barbbarrel']);
+  // 캐릭터마다 낸 때부터 따로 센다. 팀이 달라도 같다. 관리자 화면에는 남은 초가 올림으로 보인다
+  const e = battle(['knight', 'archer'], ['valkyrie']);
   const seen = (team) => e.rowsFor(team).filter((r) => r.kind === 'unit').map((r) => [r.name, r.st, r.left]);
   e.play('blue', 'knight', 'A1');
   run(e, 4);
   e.play('blue', 'archer', 'B1');
-  e.play('red', 'barbbarrel', 'C3');
+  e.play('red', 'valkyrie', 'C4');
   assert.deepEqual(seen('blue'), [['기사', 'moving', 6], ['아처', 'moving', 10]]);
-  assert.deepEqual(seen('red'), [['바바리안', 'moving', 10]]);
+  assert.deepEqual(seen('red'), [['발키리', 'moving', 10]]);
   run(e, 5.5);
   assert.deepEqual(seen('blue'), [['기사', 'moving', 1], ['아처', 'moving', 5]]);
   run(e, 0.5);
   assert.deepEqual(seen('blue'), [['기사', 'fight', 0], ['아처', 'moving', 4]]);
   run(e, 4);
-  assert.deepEqual([...seen('blue'), ...seen('red')], [['기사', 'fight', 0], ['아처', 'fight', 0], ['바바리안', 'fight', 0]]);
+  assert.deepEqual([...seen('blue'), ...seen('red')], [['기사', 'fight', 0], ['아처', 'fight', 0], ['발키리', 'fight', 0]]);
 });
 
 test('이동 시간은 일시정지 중에는 흐르지 않고, 저장했다 되살려도, 서버가 느려져도 그대로 이어진다', () => {
@@ -352,7 +352,7 @@ test('특수 공격과 마법은 관리자가 누른 대상에 들어간다', ()
   rejects(() => e.spellHit('blue', sid, 't:blue:a'), /끝난/);
 });
 
-test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통은 타워에 피해가 없다', () => {
+test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통은 타워와 공중에 피해가 없고 지상 캐릭터에 215를 준다', () => {
   const e = battle(['babydragon', 'tesla', 'knight'], ['earthquake', 'barbbarrel']);
   const d = put(e, 'blue', 'babydragon', 'A3');
   e.state.teams.blue.elixir = 10;
@@ -364,11 +364,63 @@ test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통
   const before = e.state.buildings[0].hp;
   e.spellHit('blue', sid, tesla);
   assert.equal(e.state.buildings[0].hp, before - 283);
+  const k = put(e, 'blue', 'knight', 'C3');
   e.play('red', 'barbbarrel', 'C3');
   const barrel = e.state.spells.at(-1).sid;
   rejects(() => e.spellHit('blue', barrel, 't:blue:a'), /피해를 주지/);
-  const barb = e.state.units.at(-1);
-  assert.deepEqual([barb.card, barb.team, barb.st, barb.left, barb.tile, barb.hp], ['barbarian', 'red', 'moving', MOVE, 'C3', 716]);
+  rejects(() => e.spellHit('blue', barrel, d), /피해를 주지/);
+  e.spellHit('blue', barrel, k);
+  assert.equal(unit(e, k).hp, 1766 - 215);
+  assert.deepEqual(e.state.units.map((u) => u.card), ['babydragon', 'knight']); // 통에서 아무도 나오지 않는다
+});
+
+test('바바리안은 없다. 바바리안 통은 피해만 주는 주문이라 캐릭터 3명이 차 있어도 낼 수 있다', () => {
+  const c = book();
+  assert.equal(c.get('barbarian'), undefined);
+  assert.equal(c.list().length, 20);
+  assert.deepEqual(c.list().filter((x) => x.kind === 'summon' || x.summon !== undefined).map((x) => x.id), []); // 소환되는 캐릭터가 없다
+  const b = c.get('barbbarrel');
+  assert.deepEqual([b.kind, b.elixir, b.damage, b.towerDamage, b.waves, b.hits], ['spell', 2, 215, 0, 1, 'ground']);
+  const e = battle(['knight', 'archer', 'valkyrie', 'barbbarrel', 'musketeer'], []);
+  for (const [id, tile] of [['knight', 'A1'], ['archer', 'B1'], ['valkyrie', 'C1']]) put(e, 'blue', id, tile);
+  e.state.teams.blue.elixir = 10;
+  assert.match(e.blockReason('blue', 'musketeer'), /3명/); // 캐릭터는 못 낸다
+  assert.equal(e.blockReason('blue', 'barbbarrel'), null); // 통은 낼 수 있다
+  e.play('blue', 'barbbarrel', 'B5');
+  assert.deepEqual([e.state.units.length, e.state.spells.at(-1).card, e.state.teams.blue.elixir], [3, 'barbbarrel', 8]);
+  assert.ok(!e.state.teams.blue.hand.includes('barbbarrel'));
+});
+
+test('기본 카드와 설정이 서로 맞는다: 없는 카드를 가리키지 않고 드래프트에 쓸 카드가 모자라지 않는다', () => {
+  const ids = new Set(defaults.cards.map((c) => c.id));
+  assert.equal(ids.size, defaults.cards.length);
+  for (const c of defaults.cards) if (c.summon !== undefined) assert.ok(ids.has(c.summon), `${c.name}의 summon(${c.summon})`);
+  for (const id of settings.pairs.flat()) assert.ok(ids.has(id), `pairs의 ${id}`);
+  const playable = defaults.cards.filter((c) => c.kind !== 'summon').length;
+  assert.ok(playable - settings.pairs.length >= settings.draftRounds * 4);
+  assert.deepEqual(book().notes, []);
+});
+
+test('소환할 카드가 목록에 없으면 소환 없이 쓴다 (cards.json에서 소환되는 카드만 지웠을 때)', () => {
+  const barb = { id: 'barbarian', name: '바바리안', kind: 'summon', rarity: 'E', hp: 716, damage: 306, attackSec: 1.4, targets: 'ground' };
+  const dangling = { cards: defaults.cards.map((c) => (c.id === 'barbbarrel' ? { ...c, summon: 'barbarian' } : c)) };
+  const cards = new CardBook(dangling);
+  assert.equal(cards.get('barbbarrel').summon, undefined);
+  assert.equal(cards.notes.length, 1);
+  assert.match(cards.notes[0], /바바리안 통.*barbarian/);
+  assert.equal(dangling.cards.find((c) => c.id === 'barbbarrel').summon, 'barbarian'); // 받은 목록은 고치지 않는다
+  const e = battle(['barbbarrel'], [], { cards });
+  e.play('blue', 'barbbarrel', 'B2');
+  assert.deepEqual([e.state.units.length, e.state.spells.length, e.state.teams.blue.elixir], [0, 1, 8]);
+  // 소환되는 카드가 목록에 있으면 그대로 나온다: 이동 10초, 캐릭터 3명에 센다
+  const whole = new CardBook({ cards: [...dangling.cards, barb] });
+  assert.deepEqual([whole.get('barbbarrel').summon, whole.notes], ['barbarian', []]);
+  const e2 = battle(['barbbarrel', 'knight', 'archer', 'valkyrie'], [], { cards: whole });
+  e2.play('blue', 'barbbarrel', 'B2');
+  assert.deepEqual(e2.state.units.map((u) => [u.card, u.team, u.st, u.left, u.tile, u.hp]), [['barbarian', 'blue', 'moving', MOVE, 'B2', 716]]);
+  for (const [id, tile] of [['knight', 'A1'], ['archer', 'B1']]) put(e2, 'blue', id, tile);
+  e2.state.teams.blue.elixir = 10;
+  assert.match(e2.blockReason('blue', 'valkyrie'), /3명/);
 });
 
 test('건물: 수명에 맞춰 줄고, 뇌전탑은 공격한다', () => {

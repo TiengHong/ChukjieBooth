@@ -107,6 +107,14 @@ class CardBook {
   // edits: { 카드 id: { 항목: 값 } }, added: JSON 파일로 추가한 캐릭터 [{ id, name, ... }]
   constructor(defaults, edits = {}, added = []) {
     this.base = new Map(defaults.cards.map((c) => [c.id, c]));
+    // 소환할 카드(summon)가 목록에 없으면 소환 없이 쓴다. cards.json에서 소환되는 카드만 지워도 경기 중에 오류가 나지 않는다
+    this.notes = []; // 서버를 켤 때 한 번 알린다
+    for (const c of defaults.cards) {
+      if (c.summon === undefined || typeof this.base.get(c.summon)?.hp === 'number') continue;
+      const { summon, ...rest } = c;
+      this.base.set(c.id, rest);
+      this.notes.push(`${c.name}: 소환할 카드(${summon})가 목록에 없어 소환 없이 씁니다`);
+    }
     this.added = [];
     for (const c of Array.isArray(added) ? added : []) {
       if (c && typeof c.id === 'string' && /^x\d+$/.test(c.id) && !this.base.has(c.id)) {

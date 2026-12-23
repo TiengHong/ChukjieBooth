@@ -42,6 +42,7 @@ async function start({ port = Number(process.env.PORT) || 3000, dataDir = proces
   const settings = loadSettings(store);
   const savedCards = store.read('cards.json', {});
   const cards = new CardBook(require(path.join(ROOT, 'defaults', 'cards.json')), savedCards.edits, savedCards.added);
+  for (const note of cards.notes) say(note);
   const auth = new Auth(store);
 
   // 저장해 둔 경기가 있으면 이어간다. 전투 중이었다면 일시정지 상태로 연다.

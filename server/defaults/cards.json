@@ -15,7 +15,7 @@
     { "id": "giant", "name": "자이언트", "kind": "unit", "rarity": "R", "elixir": 5, "hp": 3968, "damage": 253, "attackSec": 1.5, "targets": "building" },
     { "id": "pekka", "name": "P.E.K.K.A", "kind": "unit", "rarity": "E", "elixir": 7, "hp": 3760, "damage": 842, "attackSec": 1.8, "targets": "ground" },
     { "id": "megaknight", "name": "메가나이트", "kind": "unit", "rarity": "L", "elixir": 7, "hp": 3993, "damage": 268, "attackSec": 1.7, "targets": "ground", "area": true, "specials": [{ "id": "spawn", "name": "생성", "damage": 430 }, { "id": "jump", "name": "점프", "damage": 537 }] },
-    { "id": "barbbarrel", "name": "바바리안 통", "kind": "spell", "rarity": "E", "elixir": 2, "damage": 215, "towerDamage": 0, "waves": 1, "hits": "ground", "summon": "barbarian" },
+    { "id": "barbbarrel", "name": "바바리안 통", "kind": "spell", "rarity": "E", "elixir": 2, "damage": 215, "towerDamage": 0, "waves": 1, "hits": "ground" },
     { "id": "log", "name": "통나무", "kind": "spell", "rarity": "L", "elixir": 2, "damage": 268, "towerDamage": 35, "waves": 1, "hits": "ground" },
     { "id": "arrows", "name": "화살", "kind": "spell", "rarity": "C", "elixir": 3, "damage": 122, "towerDamage": 25, "waves": 3, "hits": "all" },
     { "id": "earthquake", "name": "지진", "kind": "spell", "rarity": "R", "elixir": 3, "damage": 81, "towerDamage": 49, "buildingDamage": 283, "waves": 3, "hits": "ground" },
