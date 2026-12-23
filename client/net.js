@@ -7,6 +7,7 @@ const subs = new Set();
 const waiting = new Map(); // 명령 id -> 답을 기다리는 명령
 const KEY = 'clas10-admin';
 let ws = null, role = null, heardAt = 0, toastTimer = 0;
+let build = null; // 이 화면을 받았을 때의 서버 화면 파일 값
 
 // 관리자 로그인 표: 이 탭을 닫으면 사라진다
 export const token = { get: () => sessionStorage.getItem(KEY), set: (v) => (v ? sessionStorage.setItem(KEY, v) : sessionStorage.removeItem(KEY)) };
@@ -49,6 +50,9 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.t === 'ack') return waiting.get(m.id)?.done(m);
     if (m.t === 'full') {
+      // 서버를 고쳐서 다시 켰으면 화면 파일도 새로 받는다. 홈 화면에 설치한 앱에는 새로 고침 버튼이 없다.
+      if (build && m.d.build && m.d.build !== build) return location.reload();
+      build ??= m.d.build ?? null;
       for (const k of Object.keys(S)) delete S[k];
       net.loaded = true;
     } else if (m.t !== 'd') return;

@@ -1,5 +1,5 @@
 'use strict';
-// 손목 장치 12개(+예비)를 맡는다: 경기 상태를 장치 화면과 진동으로 바꿔 0.1초마다 보내고,
+// 손목 장치(ID 1~deviceCount)를 맡는다: 경기 상태를 장치 화면과 진동으로 바꿔 0.1초마다 보내고,
 // 장치가 보낸 버튼과 배터리 신호를 받는다. 중계기와의 연결은 RelayLink가 맡는다.
 //
 // 손목 -> 서버 신호. 펌웨어(firmware/wrist-esp32, firmware/wrist-esp8266 의 wrist.h)와 값이 같아야 한다.
@@ -24,18 +24,17 @@ const tileNo = (tile) => (tile ? (Number(tile[1]) - 1) * 4 + 'ABCD'.indexOf(tile
 const bars = (rssi) => (rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0);
 
 class WristHub {
-  constructor({ link, engine, cards, settings, store, mode, fake = null, now = () => performance.now(), onButton = () => {} }) {
-    Object.assign(this, { link, engine, cards, settings, store, mode, fake, now, onButton });
-    const saved = store.read('devices.json', {});
-    this.slots = new Map(settings.roles.map((r) => [r.slot, { dev: saved[r.slot] ?? r.slot, seq: 0, vibe: VIBE.NONE, buzzAt: -1e9, diffAt: null }]));
-    this.devs = new Map(); // 장치 번호 -> 마지막으로 들은 내용
-    this.sent = new Map(); // 자리 번호 -> 마지막으로 보낸 내용
+  constructor({ link, engine, cards, settings, mode, fake = null, now = () => performance.now(), onButton = () => {} }) {
+    Object.assign(this, { link, engine, cards, settings, mode, fake, now, onButton });
+    // 장치 ID -> 보내는 쪽 상태(진동 순번 등)
+    this.out = new Map(Array.from({ length: settings.deviceCount }, (_, i) => [i + 1, { seq: 0, vibe: VIBE.NONE, buzzAt: -1e9, diffAt: null }]));
+    this.devs = new Map(); // 장치 ID -> 마지막으로 들은 내용
+    this.sent = new Map(); // 장치 ID -> 마지막으로 보낸 내용
     link.on('wrist', (m) => this.#onWrist(m));
   }
 
-  get spares() {
-    const used = new Set([...this.slots.values()].map((s) => s.dev));
-    return [...this.settings.roles.map((r) => r.slot), ...this.settings.spareDevices].filter((d) => !used.has(d));
+  get ids() {
+    return [...this.out.keys()];
   }
 
   #onWrist({ mac, rssi, type, data }) {
@@ -53,17 +52,23 @@ class WristHub {
       const press = data.length >= 3 ? data[1] | (data[2] << 8) : data[1];
       if (d.button === press) return; // 같은 누름을 다시 보낸 것
       d.button = press;
-      for (const [slot, s] of this.slots) if (s.dev === dev) this.onButton(slot);
+      if (this.out.has(dev)) this.onButton(dev);
     }
   }
 
-  connected(slot) {
-    const d = this.devs.get(this.slots.get(slot)?.dev);
+  connected(dev) {
+    const d = this.devs.get(dev);
     return !!d && this.now() - d.seen < this.settings.deviceLostSec * 1000;
   }
 
-  buzz(slot, pattern) {
-    const s = this.slots.get(slot);
+  // 새 캐릭터를 맡길 수 있는 장치인가: 신호가 잡히고, ID가 겹치지 않고, ID를 고르는 중이 아니다
+  usable(dev) {
+    const d = this.devs.get(dev);
+    return this.connected(dev) && this.now() - d.dupAt >= DUP_WINDOW_MS + 1000 && d.shown?.screen !== LOCAL_SCREEN.SETUP;
+  }
+
+  buzz(dev, pattern) {
+    const s = this.out.get(dev);
     if (!s) return;
     if (pattern === VIBE.HIT || pattern === VIBE.DANGER) {
       if (this.now() - s.buzzAt < this.settings.hitBuzzGapSec * 1000) return; // 여러 명에게 맞아도 0.5초에 한 번
@@ -75,20 +80,20 @@ class WristHub {
 
   // 경기 규칙이 알리는 일
   onEvent(ev) {
-    if (ev.type === 'deploy') this.buzz(ev.slot, VIBE.DEPLOY);
-    else if (ev.type === 'dead') this.buzz(ev.slot, VIBE.DEAD);
-    else if (ev.type === 'stop') for (const slot of this.slots.keys()) this.buzz(slot, VIBE.STOP);
+    if (ev.type === 'deploy') this.buzz(ev.dev, VIBE.DEPLOY);
+    else if (ev.type === 'dead') this.buzz(ev.dev, VIBE.DEAD);
+    else if (ev.type === 'stop') for (const dev of this.ids) this.buzz(dev, VIBE.STOP);
     else if (ev.type === 'hit') {
-      const p = this.engine.state.perf[ev.slot];
+      const p = this.engine.state.perf[ev.dev];
       const u = this.engine.state.units.find((x) => x.uid === p.uid);
-      if (u && u.hp > 0) this.buzz(ev.slot, u.hp / u.max < this.settings.dangerRatio ? VIBE.DANGER : VIBE.HIT);
+      if (u && u.hp > 0) this.buzz(ev.dev, u.hp / u.max < this.settings.dangerRatio ? VIBE.DANGER : VIBE.HIT);
     }
   }
 
-  #entry(slot, s) {
+  #entry(dev, s) {
     const st = this.engine.state;
-    const p = st.perf[slot];
-    const e = { id: s.dev, cardId: 0, screen: SCREEN.IDLE, hp: 0, hpPercent: 0, hitCount: 0, tile: 0, vibePattern: s.vibe, vibeSeq: s.seq };
+    const p = st.perf[dev];
+    const e = { id: dev, cardId: 0, screen: SCREEN.IDLE, hp: 0, hpPercent: 0, hitCount: 0, tile: 0, vibePattern: s.vibe, vibeSeq: s.seq };
     const u = (p.st === 'moving' || p.st === 'fight') && st.units.find((x) => x.uid === p.uid);
     if (u) {
       const hp = Math.max(0, Math.ceil(u.hp));
@@ -100,25 +105,24 @@ class WristHub {
     return e;
   }
 
-  // 0.1초마다: 12명과 예비 장치의 상태를 한 묶음으로 보낸다
+  // 0.1초마다: 모든 장치의 상태를 한 묶음으로 보낸다
   tick() {
     const devices = [];
-    for (const [slot, s] of this.slots) {
-      const e = this.#entry(slot, s);
+    for (const [dev, s] of this.out) {
+      const e = this.#entry(dev, s);
       devices.push(e);
-      this.sent.set(slot, e);
-      const shown = this.devs.get(s.dev)?.shown;
+      this.sent.set(dev, e);
+      const shown = this.devs.get(dev)?.shown;
       const same = shown && shown.screen === e.screen && shown.card === e.cardId && shown.tile === e.tile;
-      s.diffAt = same || !this.connected(slot) ? null : (s.diffAt ?? this.now());
+      s.diffAt = same || !this.connected(dev) ? null : (s.diffAt ?? this.now());
     }
-    for (const dev of this.spares) devices.push({ id: dev, screen: SCREEN.IDLE });
     this.link.sendState({ remainSec: Math.ceil(this.engine.state.timeLeft), devices });
   }
 
-  status(slot) {
-    const s = this.slots.get(slot);
-    const d = this.devs.get(s.dev);
-    if (!this.connected(slot)) return 'lost';
+  status(dev) {
+    const s = this.out.get(dev);
+    const d = this.devs.get(dev);
+    if (!this.connected(dev)) return 'lost';
     if (this.now() - d.dupAt < DUP_WINDOW_MS + 1000) return 'dup';
     if (s.diffAt !== null && this.now() - s.diffAt > DIFF_AFTER_MS) return 'diff';
     return d.battery != null && d.battery < LOW_BATTERY ? 'low' : 'ok';
@@ -133,41 +137,27 @@ class WristHub {
   // 장치 관리 화면에 보낼 내용
   view() {
     const relay = { mode: this.mode, connected: this.link.connected, path: this.link.info?.path ?? null };
-    const list = [...this.slots].map(([slot, s]) => {
-      const e = this.sent.get(slot) ?? this.#entry(slot, s);
-      return { slot, dev: s.dev, st: this.engine.state.perf[slot].st, status: this.status(slot), sent: { screen: e.screen, card: e.cardId, hp: e.hp, pct: e.hpPercent, tile: e.tile }, ...this.#heard(s.dev), ...(this.fake?.peek(s.dev) ?? {}) };
+    const list = [...this.out].map(([dev, s]) => {
+      const e = this.sent.get(dev) ?? this.#entry(dev, s);
+      return { dev, st: this.engine.state.perf[dev].st, status: this.status(dev), sent: { screen: e.screen, card: e.cardId, hp: e.hp, pct: e.hpPercent, tile: e.tile }, ...this.#heard(dev), ...(this.fake?.peek(dev) ?? {}) };
     });
-    const spares = this.spares.map((dev) => ({ dev, ...this.#heard(dev), ...(this.fake?.peek(dev) ?? {}) }));
-    return { relay, list, spares };
+    return { relay, list };
   }
 
   // ───── 관리자 명령 ─────
 
-  #slot(slot) {
-    const s = this.slots.get(slot);
-    if (!s) throw new Error('없는 장치 자리입니다');
-    return s;
+  #known(dev) {
+    if (!this.out.has(dev)) throw new Error('없는 장치입니다');
   }
 
-  find(slot) {
-    this.#slot(slot);
-    this.buzz(slot, VIBE.FIND);
+  find(dev) {
+    this.#known(dev);
+    this.buzz(dev, VIBE.FIND);
   }
 
-  resend(slot) {
-    this.#slot(slot);
-    this.buzz(slot, VIBE.REDRAW);
-  }
-
-  // 그 자리의 장치를 신호가 잡히는 예비 장치로 바꾼다
-  swap(slot) {
-    const s = this.#slot(slot);
-    const spare = this.spares.find((dev) => this.devs.has(dev) && this.now() - this.devs.get(dev).seen < this.settings.deviceLostSec * 1000);
-    if (!spare) throw new Error('켜져 있는 예비 장치가 없습니다');
-    s.dev = spare;
-    s.diffAt = null;
-    this.store.write('devices.json', Object.fromEntries([...this.slots].map(([k, v]) => [k, v.dev])));
-    return spare;
+  resend(dev) {
+    this.#known(dev);
+    this.buzz(dev, VIBE.REDRAW);
   }
 }
 

@@ -134,7 +134,7 @@ export function CardsAdmin() {
         <span style="display:block;margin-top:6px;white-space:nowrap">${x.name}</span></a>`)}</div>
     <div style="background:#fff;border-top:3px solid #cdd6e8;padding:22px 26px;display:grid;grid-template-columns:190px 1fr;gap:26px">
       <span><${Card} id=${c.id} photo=${photo} /></span>
-      <div><b style="font-size:30px">${c.name}</b> <span style="font-size:16px;color:#5a6684">${KIND[c.kind]}${c.unit !== c.name ? ` · 전장 이름: ${c.unit}` : ''}${c.added ? ` · 추가한 캐릭터 · 맡는 장치 ID: ${String(c.slot).padStart(3, '0')}` : ''}</span>
+      <div><b style="font-size:30px">${c.name}</b> ${!c.added && html`<span style="font-size:16px;color:#5a6684">${KIND[c.kind]}${c.unit !== c.name ? ` · 전장 이름: ${c.unit}` : ''}</span>`}
         ${locked && html`<div style="color:#c0202c;margin-top:6px">경기 중에는 바꿀 수 없습니다. 대기 화면에서 고치세요.</div>`}
         <div class="bs" style="margin:10px 0"><label class=${`b p ${locked ? 'dis' : ''}`}>사진 선택<input type="file" accept="image/*" disabled=${locked} onChange=${pick} style="position:absolute;width:1px;height:1px;opacity:0" /></label>
           <a class=${`b ${src && !locked ? '' : 'dis'}`} onClick=${() => setCrop(true)}>위치·크기 맞추기</a>

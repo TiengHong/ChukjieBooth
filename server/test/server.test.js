@@ -81,6 +81,8 @@ test('화면에 필요한 파일만 열린다', async () => {
   }
   assert.equal((await get('/clas10RoyaleLogo.png')).headers.get('content-type'), 'image/png');
   const guest = await screen(app.port, { role: 'guest' });
+  assert.match(guest.state.build, /^[0-9a-f]{12}$/); // 화면 파일이 바뀌면 달라지는 값. 열려 있던 화면이 이것을 보고 새로 고친다
+  assert.match(await (await get('/manifest.json')).text(), /"display": "standalone"/);
   await guest.ok('pin.set', { pin: '1234' });
   for (const url of ['/server.js', '/auth.json', '/data/auth.json', '/photos/../auth.json', '/photos/%2e%2e/auth.json', '/..%2fserver/src/main.js', '/../server/data/auth.json', '/src/main.js', '/state.json', '/blue/nope', '/vendor/../../server/package.json']) {
     assert.equal((await get(url)).status, 404, url);
@@ -114,7 +116,7 @@ test('PIN: 처음에 정하고, 해시로 저장하고, 5번 틀리면 잠긴다
 test('한 판: 준비 → 드래프트 → 전투 → 결과 → 대기', async () => {
   const app = await boot();
   const t = await table(app);
-  await t.blue.until((s) => s.devices.ok === 12, '가짜 장치 12개');
+  await t.blue.until((s) => s.devices.ok === settings.deviceCount, '가짜 장치 모두 연결');
   assert.equal(t.blue.state.online.red, true);
   await toBattle(app, t);
   assert.equal(t.blue.state.my.deck.length, 8);
@@ -128,8 +130,8 @@ test('한 판: 준비 → 드래프트 → 전투 → 결과 → 대기', async 
   app.engine.state.teams.red.elixir = 10;
   assert.match((await t.red.cmd('play', { card: 'pekka', tile: 'A2' })).reason, /자기 진영/);
   await t.tv.until((s) => s.units.length === 2 && s.units.every((u) => u.st === 'moving'), '이동 중');
-  // 아처는 손목 버튼으로, 베이비드래곤은 관리자가 대신 도착 처리
-  await t.adminBlue.ok('dev.fake', { dev: 6, action: 'press' });
+  // 아처는 손목 버튼으로(먼저 나와 1번 장치가 맡았다), 베이비드래곤은 관리자가 대신 도착 처리
+  await t.adminBlue.ok('dev.fake', { dev: 1, action: 'press' });
   const dragon = t.tv.state.units.find((u) => u.card === 'babydragon');
   await t.adminRed.ok('arrive', { ref: dragon.ref });
   await t.tv.until((s) => s.units.every((u) => u.st === 'fight'), '도착');
@@ -228,12 +230,12 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   await admin.ok('end');
   await admin.ok('spec', { card: 'knight', photo: null });
   // JSON 파일로 캐릭터 추가: 관리자만, 틀리면 이유를 알려 주고, 지우면 사진도 지운다
-  const file = JSON.stringify({ cards: [{ name: '마법사', slot: 4, elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all' }] });
+  const file = JSON.stringify({ cards: [{ name: '마법사', elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all' }] });
   assert.match((await t.blue.cmd('cards.add', { text: file })).reason, /로그인/);
   assert.match((await admin.cmd('cards.add', { text: file.replace('754', '0') })).reason, /마법사.*hp/);
   assert.deepEqual((await admin.ok('cards.add', { text: file })), { added: 1, replaced: 0 });
   assert.match((await admin.ok('cards.example')).text, /"cards"/);
-  await t.tv.until((s) => s.cards.some((c) => c.id === 'x1' && c.name === '마법사' && c.added && c.slot === 4), '추가한 캐릭터가 모든 화면에');
+  await t.tv.until((s) => s.cards.some((c) => c.id === 'x1' && c.name === '마법사' && c.added && !('slot' in c)), '추가한 캐릭터가 모든 화면에');
   await admin.ok('cards.add', { text: file.replace('마법사', '지울 사람') });
   await admin.ok('spec', { card: 'x2', photo: png(300, 400) });
   await admin.ok('cards.remove', { card: 'x2' });
@@ -251,21 +253,32 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   await again.close();
 });
 
-test('손목 장치 관리: 끊김, 화면 다름, 찾기, 예비 장치로 교체', async () => {
+test('손목 장치 관리: 끊김, 찾기, 자동 배정, 다른 장치로 옮기기', async () => {
   const app = await boot();
   const t = await table(app);
   const dev = await screen(app.port, { role: 'admin', token: t.token, page: 'devices' });
-  await dev.until((s) => s.devs.list.every((d) => d.status === 'ok' && d.fake), '12개 연결');
-  assert.deepEqual([dev.state.devs.relay.mode, dev.state.devs.list[2].names, dev.state.devs.spares.map((d) => d.dev)], ['fake', ['P.E.K.K.A', '미니 P.E.K.K.A'], [13, 14]]);
-  await dev.ok('dev.find', { slot: 3 });
+  await dev.until((s) => s.devs.list.length === settings.deviceCount && s.devs.list.every((d) => d.status === 'ok' && d.fake && d.name === null), '모두 연결');
+  assert.deepEqual([dev.state.devs.relay.mode, dev.state.devices], ['fake', { ok: settings.deviceCount, total: settings.deviceCount }]);
+  await dev.ok('dev.find', { dev: 3 });
   await dev.until((s) => s.devs.list[2].vibe === 6, '찾기 진동');
-  await dev.ok('dev.fake', { dev: 3, action: 'power' });
-  app.wrists.settings = { ...app.wrists.settings, deviceLostSec: 0.3 };
-  await dev.until((s) => s.devs.list[2].status === 'lost' && s.adm.dev[2] === 'lost', '끊김');
-  assert.equal(app.engine.blockReason('blue', 'pekka') === null, false);
-  app.wrists.settings = { ...app.wrists.settings, deviceLostSec: 6 };
-  await dev.ok('dev.swap', { slot: 3 });
-  await dev.until((s) => s.devs.list[2].dev === 13 && s.devs.list[2].status === 'ok' && s.devs.spares.map((d) => d.dev).join() === '3,14', '예비 장치');
+  // 꺼진 장치는 건너뛰고, 쉬고 있는 다음 장치가 캐릭터를 맡는다
+  await dev.ok('dev.fake', { dev: 1, action: 'power' });
+  app.wrists.devs.get(1).seen = -1e9;
+  await dev.until((s) => s.devs.list[0].status === 'lost' && s.adm.dev[0] === 'lost', '끊김');
+  await toBattle(app, t);
+  deal(app, 'blue', ['knight', 'goblinbarrel', 'log', 'arrows']);
+  await t.blue.ok('play', { card: 'knight', tile: 'A1' });
+  await dev.until((s) => s.devs.list[1].name === '기사' && s.devs.list[1].team === 'blue' && s.devs.list[1].st === 'moving' && s.devs.list[1].sent.screen === 2, '2번 장치가 기사를 맡음');
+  await t.adminBlue.until((s) => s.adm.rows.some((r) => r.card === 'knight' && r.dev === 2), '관리자 화면에 장치 ID');
+  assert.match((await dev.cmd('dev.move', { dev: 5 })).reason, /맡고 있는 장치가 아닙니다/);
+  assert.deepEqual(await dev.ok('dev.move', { dev: 2 }), { dev: 3 });
+  await dev.until((s) => s.devs.list[2].name === '기사' && s.devs.list[1].name === null && s.devs.list[2].shown?.screen === 2, '3번 장치로 옮김');
+  await dev.ok('dev.fake', { dev: 3, action: 'press' });
+  await dev.until((s) => s.devs.list[2].st === 'fight', '도착 버튼');
+  // 고블린통은 상대 진영에 놓을 수 있다
+  assert.equal(t.blue.state.cards.find((c) => c.id === 'goblinbarrel').anywhere, true);
+  await t.blue.ok('play', { card: 'goblinbarrel', tile: 'C5' });
+  await t.tv.until((s) => s.units.some((u) => u.card === 'goblinbarrel' && u.tile === 'C5'), '상대 진영의 고블린통');
   dev.ws.close();
   await done(app, t);
 });

@@ -1,5 +1,5 @@
 'use strict';
-// 가짜 손목 장치 14개(12 + 예비 2)가 붙은 가짜 중계기. 보드 없이 서버 전체를 시험한다.
+// 가짜 손목 장치 14개가 붙은 가짜 중계기. 보드 없이 서버 전체를 시험한다.
 // 실제 중계기와 같은 신호 묶음을 주고받으므로 RelayLink 와 protocol 코드를 그대로 지난다.
 const P = require('./protocol');
 const { FakeRelay } = require('./fake-relay');

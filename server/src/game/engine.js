@@ -6,6 +6,7 @@ const TEAMS = ['blue', 'red'];
 const TOWER_SIDES = ['a', 'king', 'd']; // a = A열 쪽, d = D열 쪽
 const TEAM_NAME = { blue: '블루팀', red: '레드팀' };
 const STEP = 0.1;
+const STATE_VERSION = 2; // 저장 모양이 바뀌면 올린다. 2 = 손목 장치 자동 배정
 const other = (team) => (team === 'blue' ? 'red' : 'blue');
 
 class Reject extends Error {}
@@ -19,15 +20,17 @@ const canHit = (targets, cls) => targets === 'all' || (targets === 'ground' ? cl
 class Engine {
   constructor({ cards, settings, state = null, random = Math.random, today = () => '', deviceOk = () => true, onEvent = () => {} }) {
     Object.assign(this, { cards, settings, random, today, deviceOk, onEvent });
-    // 캐릭터를 맡는 사람(손목 장치 번호). 기본 카드는 설정의 roles, 추가한 카드는 카드에 적힌 slot
-    const roles = new Map(settings.roles.flatMap((r) => r.units.map((u) => [u, r.slot])));
-    this.slotOf = { get: (id) => roles.get(id) ?? this.cards.get(id)?.slot };
+    // 손목 장치 ID는 1부터 deviceCount까지다. 캐릭터가 나올 때마다 쉬고 있는 장치 하나가 그 캐릭터를 맡는다.
+    this.devs = Array.from({ length: settings.deviceCount }, (_, i) => i + 1);
     this.state = state ?? this.#fresh();
+    this.state.perf ??= {};
+    for (const d of this.devs) this.state.perf[d] ??= { st: 'idle', at: 0 };
   }
 
   #fresh() {
     const team = () => ({ elixir: 0, deck: [], hand: [], queue: [], deploy: false });
     return {
+      v: STATE_VERSION,
       phase: 'lobby',
       paused: false,
       pauseReason: '',
@@ -41,7 +44,8 @@ class Engine {
       towers: this.#newTowers(),
       units: [],
       buildings: [],
-      perf: Object.fromEntries(this.settings.roles.map((r) => [r.slot, { st: 'idle' }])),
+      perf: {}, // 손목 장치 ID -> { st 상태, uid 맡은 캐릭터, team, card, at 쉬기 시작한 순서 }
+      rested: 0,
       links: [],
       spells: [],
       pending: [],
@@ -222,6 +226,23 @@ class Engine {
     return this.state.units.filter((u) => u.team === team).length;
   }
 
+  // 쉬고 있고 신호가 잡히는 손목 장치 가운데 가장 오래 쉰 것. 없으면 null.
+  #freeDevice() {
+    const perf = this.state.perf;
+    let best = null;
+    for (const d of this.devs) {
+      if (perf[d].st === 'idle' && this.deviceOk(d) && (best === null || (perf[d].at ?? 0) < (perf[best].at ?? 0))) best = d;
+    }
+    return best;
+  }
+
+  // 장치가 쉬기 시작한다. 방금 쉬기 시작한 장치는 차례가 맨 뒤다.
+  #rest(dev) {
+    const s = this.state;
+    s.rested = (s.rested ?? 0) + 1;
+    Object.assign(s.perf[dev], { st: 'idle', uid: undefined, team: undefined, card: undefined, at: s.rested });
+  }
+
   // 이 카드를 지금 낼 수 없는 이유. 낼 수 있으면 null.
   blockReason(team, cardId) {
     const s = this.state;
@@ -235,9 +256,8 @@ class Engine {
     const who = card.kind === 'unit' ? card.id : card.summon;
     if (who) {
       if (this.#people(team) >= this.settings.maxUnits) return `전장에 이미 ${this.settings.maxUnits}명이 있습니다`;
-      const slot = this.slotOf.get(who);
-      if (s.perf[slot].st !== 'idle') return '캐릭터가 아직 대기석에 없습니다';
-      if (!this.deviceOk(slot)) return '손목 장치가 연결되지 않았습니다';
+      if (s.units.some((u) => u.card === who)) return '이 캐릭터가 아직 전장에 있습니다';
+      if (this.#freeDevice() === null) return '쉬고 있는 손목 장치가 없습니다';
     }
     return null;
   }
@@ -250,7 +270,7 @@ class Engine {
     const card = this.cards.get(cardId);
     if (typeof tile !== 'string' || !/^[A-D][1-6]$/.test(tile)) no('없는 칸입니다');
     const mine = team === 'blue' ? tile[1] <= '3' : tile[1] >= '4';
-    if (card.kind !== 'spell' && !mine) no('자기 진영 칸에만 놓을 수 있습니다');
+    if (card.kind !== 'spell' && !card.anywhere && !mine) no('자기 진영 칸에만 놓을 수 있습니다');
 
     me.elixir -= card.elixir;
     me.hand[me.hand.indexOf(cardId)] = me.queue.shift(); // 손패의 같은 자리에 다음 카드가 들어온다
@@ -268,20 +288,22 @@ class Engine {
   #spawn(team, cardId, tile) {
     const s = this.state;
     const card = this.cards.get(cardId);
-    const slot = this.slotOf.get(cardId);
-    const unit = { uid: ++s.seq, team, card: cardId, slot, tile, st: 'moving', hp: card.hp, max: card.hp, swings: 0, hits: 0, wait: 0 };
+    const dev = this.#freeDevice(); // 낼 수 있는지 확인할 때 이미 있는 것을 봤다
+    const unit = { uid: ++s.seq, team, card: cardId, dev, tile, st: 'moving', hp: card.hp, max: card.hp, swings: 0, hits: 0, wait: 0 };
     s.units.push(unit);
-    Object.assign(s.perf[slot], { st: 'moving', uid: unit.uid, team, card: cardId });
-    this.onEvent({ type: 'deploy', slot });
+    Object.assign(s.perf[dev], { st: 'moving', uid: unit.uid, team, card: cardId });
+    this.onEvent({ type: 'deploy', dev });
   }
 
   // 손목 장치의 버튼: 이동 중이면 도착, 사망 뒤면 대기석 복귀
-  button(slot) {
-    const p = this.state.perf[slot];
+  button(dev) {
+    const p = this.state.perf[dev];
     if (!p) return false;
-    if (p.st === 'moving') this.state.units.find((u) => u.uid === p.uid).st = 'fight';
-    else if (p.st !== 'dead') return false;
-    p.st = p.st === 'moving' ? 'fight' : 'idle';
+    if (p.st === 'moving') {
+      this.state.units.find((u) => u.uid === p.uid).st = 'fight';
+      p.st = 'fight';
+    } else if (p.st === 'dead') this.#rest(dev);
+    else return false;
     return true;
   }
 
@@ -291,17 +313,32 @@ class Engine {
     if (!u || u.type !== 'unit' || u.team !== team) no('우리 팀 캐릭터가 아닙니다');
     if (u.obj.st !== 'moving') no('이미 도착했습니다');
     u.obj.st = 'fight';
-    this.state.perf[u.obj.slot].st = 'fight';
+    this.state.perf[u.obj.dev].st = 'fight';
   }
 
   // 관리자의 복귀: 사망한 캐릭터는 대기로, 이동 중인 캐릭터는 출격을 취소한다
-  recall(team, slot) {
+  recall(team, dev) {
     const s = this.state;
-    const p = s.perf[slot];
+    const p = s.perf[dev];
     if (!p || p.team !== team) no('우리 팀 캐릭터가 아닙니다');
-    if (p.st === 'dead') p.st = 'idle';
+    if (p.st === 'dead') this.#rest(dev);
     else if (p.st === 'moving') this.#kill(s.units.find((u) => u.uid === p.uid));
     else no('사망했거나 이동 중인 캐릭터만 복귀시킬 수 있습니다');
+  }
+
+  // 장치가 꺼지거나 고장 났을 때: 그 장치가 맡은 캐릭터를 쉬고 있는 다른 장치로 옮긴다
+  moveDevice(dev) {
+    const s = this.state;
+    const p = s.perf[dev];
+    if (!p) no('없는 장치입니다');
+    if (p.st !== 'moving' && p.st !== 'fight') no('캐릭터를 맡고 있는 장치가 아닙니다');
+    const next = this.#freeDevice();
+    if (next === null) no('쉬고 있는 손목 장치가 없습니다');
+    s.units.find((u) => u.uid === p.uid).dev = next;
+    Object.assign(s.perf[next], { st: p.st, uid: p.uid, team: p.team, card: p.card });
+    this.#rest(dev);
+    this.onEvent({ type: 'deploy', dev: next });
+    return next;
   }
 
   // ───── 공격 ─────
@@ -392,7 +429,7 @@ class Engine {
       if (op) op.applied.push({ t: h.t, dealt: h.dmg });
     }
     for (const t of touched.values()) {
-      if (t.type === 'unit') this.onEvent({ type: 'hit', slot: t.obj.slot });
+      if (t.type === 'unit') this.onEvent({ type: 'hit', dev: t.obj.dev });
       if (t.obj.hp > 0) continue;
       if (t.type === 'unit') {
         for (const u of s.undo) if (u.kind === 'hit' && u.applied.some((x) => x.t === t.ref)) u.dead.push(t.obj);
@@ -408,8 +445,8 @@ class Engine {
     const ref = `u${unit.uid}`;
     s.units = s.units.filter((u) => u !== unit);
     s.links = s.links.filter((l) => l.a !== ref && l.t !== ref);
-    s.perf[unit.slot].st = 'dead';
-    this.onEvent({ type: 'dead', slot: unit.slot });
+    s.perf[unit.dev].st = 'dead';
+    this.onEvent({ type: 'dead', dev: unit.dev });
   }
 
   // 건물이 부서지거나 수명이 끝남
@@ -449,7 +486,7 @@ class Engine {
       }
       // 이 입력 때문에 죽었고 아직 대기석으로 돌아가지 않은 캐릭터를 되살린다
       for (const d of u.dead) {
-        const p = s.perf[d.slot];
+        const p = s.perf[d.dev];
         if (d.hp > 0 && p.st === 'dead' && p.uid === d.uid) {
           s.units.push(d);
           p.st = 'fight';
@@ -599,11 +636,11 @@ class Engine {
       }
     };
     const hp = (o) => ({ hp: Math.max(0, Math.ceil(o.hp)), max: o.max });
-    for (const u of s.units) if (u.team === side) add(`u${u.uid}`, { kind: 'unit', card: u.card, name: this.unitName(u.card), ...hp(u), st: u.st, slot: u.slot, late: u.st === 'moving' && u.wait >= this.settings.arriveWarnSec, tile: u.tile });
+    for (const u of s.units) if (u.team === side) add(`u${u.uid}`, { kind: 'unit', card: u.card, name: this.unitName(u.card), ...hp(u), st: u.st, dev: u.dev, late: u.st === 'moving' && u.wait >= this.settings.arriveWarnSec, tile: u.tile });
     for (const b of s.buildings) if (b.team === side) add(`b${b.uid}`, { kind: 'building', card: b.card, name: this.cards.get(b.card).name, ...hp(b), tile: b.tile });
     for (const k of TOWER_SIDES) add(`t:${side}:${k}`, { kind: 'tower', tower: k, name: this.towerName(side, k), ...hp(s.towers[side][k]) });
     return rows;
   }
 }
 
-module.exports = { Engine, Reject, TEAMS, TOWER_SIDES, TEAM_NAME, other };
+module.exports = { Engine, Reject, TEAMS, TOWER_SIDES, TEAM_NAME, STATE_VERSION, other };

@@ -29,8 +29,9 @@ function route(path) {
   return { path: '/', name: 'home', View: Home, title: '역할 고르기', hello: { role: 'guest' } };
 }
 
+// 화면 크기에 맞춰 통째로 늘리거나 줄인다. TV는 높이 720에 맞추고, 16:9보다 넓은 화면이면 가로를 늘려 양옆 칸이 채운다.
 function fit(wide) {
-  const [w, h] = wide ? [1280, 720] : [800, 1280];
+  const h = wide ? 720 : 1280, w = wide ? Math.max(1280, Math.round((720 * innerWidth) / innerHeight)) : 800;
   const k = Math.min(innerWidth / w, innerHeight / h);
   Object.assign(document.getElementById('st').style, { width: `${w}px`, height: `${h}px`, transform: `translate(${(innerWidth - w * k) / 2}px,${(innerHeight - h * k) / 2}px) scale(${k})` });
 }
@@ -84,5 +85,12 @@ function App() {
     ${net.toast && html`<div class="toast" role="status">${net.toast}</div>`}
   `;
 }
+
+// 앱처럼 쓰기: 두 손가락 확대(iOS), 두 번 터치 확대, 길게 눌렀을 때 뜨는 메뉴를 막는다. 입력 칸은 그대로 둔다.
+const stop = (e) => e.preventDefault();
+addEventListener('gesturestart', stop);
+addEventListener('dblclick', stop);
+addEventListener('contextmenu', (e) => e.target.closest?.('input,textarea') || e.preventDefault());
+addEventListener('touchstart', () => {}, { passive: true }); // iOS에서 누른 모양(:active)이 보이게
 
 render(html`<${App} />`, document.getElementById('st'));

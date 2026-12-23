@@ -1,10 +1,12 @@
-// 손목 장치 관리: 연결, 배터리, 신호, 서버가 보낸 화면과 장치에 떠 있는 화면 비교, 찾기, 교체.
-import { html, useState } from '../ui.js';
+// 손목 장치 관리: 연결, 배터리, 신호, 지금 맡은 캐릭터, 서버가 보낸 화면과 장치에 떠 있는 화면 비교, 찾기, 옮기기.
+// 캐릭터는 나올 때마다 쉬고 있는 장치가 자동으로 맡는다(가장 오래 쉰 장치부터).
+import { html, useState, TN } from '../ui.js';
 import { S, cmd, toast } from '../net.js';
 import { Head } from './admin.js';
+import { TC } from '../art.js';
 
 const STATUS = { ok: ['연결됨', '#2f9a43'], lost: ['끊김', '#e03c45'], diff: ['화면 다름', '#e08a00'], low: ['배터리 부족', '#e08a00'], dup: ['ID 겹침', '#e03c45'] };
-const STATE = { idle: '대기', moving: '이동', fight: '전투', dead: '사망' };
+const STATE = { idle: '쉬는 중', moving: '이동 중', fight: '전투 중', dead: '사망, 복귀 중' };
 const VIBE = ['', '배치', '피격', '위험', '사망', '정지', '찾기', '다시 그리기'];
 const tileName = (n) => (n ? 'ABCD'[(n - 1) % 4] + (Math.floor((n - 1) / 4) + 1) : '');
 const cardName = (no) => S.cards.find((c) => c.no === no)?.unit ?? `카드 ${no}`;
@@ -36,44 +38,44 @@ const ago = (sec) => (sec === null ? '신호 없음' : sec < 1 ? '방금 신호'
 const shownOf = (d) => d.shown && { ...d.shown, pct: d.shown.card === d.sent.card ? d.sent.pct : null };
 
 export function Devices() {
-  const [pick, setPick] = useState(1); // 고른 자리. 상태가 계속 와도 그대로 남는다
+  const [pick, setPick] = useState(1); // 고른 장치 ID. 상태가 계속 와도 그대로 남는다
   const v = S.devs;
   if (!v) return html`<div class="adm"><${Head} title="손목 장치 관리" /></div>`;
-  const d = v.list.find((x) => x.slot === pick) ?? v.list[0], [word, color] = STATUS[d.status], lost = d.status === 'lost';
+  const d = v.list.find((x) => x.dev === pick) ?? v.list[0], [word, color] = STATUS[d.status], lost = d.status === 'lost';
   const count = (st) => v.list.filter((x) => x.status === st).length, alive = v.list.length - count('lost');
-  const fake = v.relay.mode === 'fake';
-  const swap = async () => {
-    const ack = await cmd('dev.swap', { slot: d.slot });
-    if (ack.ok) toast(`${d.slot}번 자리를 ${idText(ack.data.dev)} 장치로 바꿨습니다`);
+  const busy = v.list.filter((x) => x.name).length, fake = v.relay.mode === 'fake';
+  const move = async () => {
+    const ack = await cmd('dev.move', { dev: d.dev });
+    if (ack.ok) toast(`${d.name}을(를) ${idText(ack.data.dev)} 장치로 옮겼습니다`);
   };
-  const top = [['중계 ESP32', fake ? '가짜 장치' : v.relay.connected ? 'USB 연결됨' : '연결 안 됨', fake ? '#c77700' : v.relay.connected ? '#2f9a43' : '#e03c45'], ['연결된 장치', `${alive} / ${v.list.length}`, alive < v.list.length ? '#e03c45' : '#2f9a43'], ['화면 다름', `${count('diff')}대`, '#c77700'], ['배터리 부족', `${count('low')}대`, '#c77700']];
+  const who = (x) => (x.name ? html`<b style=${`color:${TC[x.team]}`}>${TN[x.team]} ${x.name}</b> ${STATE[x.st]}` : STATE[x.st]);
+  const top = [['중계 ESP32', fake ? '가짜 장치' : v.relay.connected ? 'USB 연결됨' : '연결 안 됨', fake ? '#c77700' : v.relay.connected ? '#2f9a43' : '#e03c45'], ['연결된 장치', `${alive} / ${v.list.length}`, alive < v.list.length ? '#e03c45' : '#2f9a43'], ['캐릭터 맡는 중', `${busy}대`, '#16203c'], ['화면 다름', `${count('diff')}대`, '#c77700'], ['배터리 부족', `${count('low')}대`, '#c77700']];
   return html`<div class="adm" style="font-size:17px"><${Head} title="손목 장치 관리" />
-    <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;background:#fff;border-bottom:3px solid #cdd6e8;padding:10px 22px;gap:14px">
-      ${top.map(([a, b, c]) => html`<span><span style="color:#5a6684;font-size:15px">${a}</span><b style=${`display:block;font-size:24px;color:${c};line-height:1.2`}>${b}</b></span>`)}</div>
-    ${fake && html`<div style="background:#fff3c4;padding:6px 22px;font-size:15px">실제 손목 장치 대신 서버 안의 가짜 장치 ${v.list.length + v.spares.length}대를 쓰는 중입니다.</div>`}
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:10px 16px">
+    <div style="display:grid;grid-template-columns:1.4fr repeat(4,1fr);background:#fff;border-bottom:3px solid #cdd6e8;padding:8px 22px;gap:12px">
+      ${top.map(([a, b, c]) => html`<span><span style="color:#5a6684;font-size:15px;white-space:nowrap">${a}</span><b style=${`display:block;font-size:22px;color:${c};line-height:1.2;white-space:nowrap`}>${b}</b></span>`)}</div>
+    <div style="background:#eef2fb;padding:5px 22px;font-size:15px;color:#5a6684">캐릭터는 나올 때 쉬고 있는 장치가 자동으로 맡습니다 (가장 오래 쉰 장치부터).${fake ? html` <b style="color:#c77700">지금은 서버 안의 가짜 장치 ${v.list.length}대를 쓰는 중입니다.</b>` : ''}</div>
+    <div class="scroll" style="display:grid;grid-template-columns:repeat(4,1fr);align-content:start;gap:8px;padding:9px 12px">
       ${v.list.map((x) => {
         const [w, c] = STATUS[x.status];
-        return html`<a key=${x.slot} aria-current=${x.slot === d.slot} onClick=${() => setPick(x.slot)} style=${`background:#fff;border-radius:12px;padding:7px 11px;box-shadow:0 0 0 ${x.slot === d.slot ? '4px #2f6fe0' : '2px #cdd6e8'}`}>
-          <span style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;white-space:nowrap"><b style="font-size:19px">${idText(x.dev)}${x.dev !== x.slot ? html`<span style="font-size:13px;color:#5a6684"> (${x.slot}번 자리)</span>` : ''}</b><${Tag} text=${w} color=${c} /></span>
-          <span style="display:grid;grid-template-columns:132px 1fr;gap:9px;font-size:20px"><${Oled} dev=${x.dev} v=${shownOf(x) ?? x.sent} w=${132} dim=${x.status === 'lost'} />
-            <span style="font-size:15px;display:flex;flex-direction:column;justify-content:space-between"><span><${Batt} v=${x.battery} /><br />${x.battery ?? '-'}%</span><${Bars} n=${x.status === 'lost' ? 0 : x.bars} /></span></span>
-          <span style="display:block;font-size:15px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.names.join(' · ')}</span>
-          <span style=${`font-size:14px;color:${x.status === 'lost' ? '#c0202c' : '#5a6684'}`}>${STATE[x.st]} · ${ago(x.ago)}</span></a>`;
+        return html`<a key=${x.dev} aria-current=${x.dev === d.dev} onClick=${() => setPick(x.dev)} style=${`background:#fff;border-radius:12px;padding:6px 9px;min-width:0;box-shadow:0 0 0 ${x.dev === d.dev ? '4px #2f6fe0' : '2px #cdd6e8'}`}>
+          <span style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;white-space:nowrap"><b style="font-size:17px">${idText(x.dev)}</b><${Tag} text=${w} color=${c} /></span>
+          <span style="display:grid;grid-template-columns:118px 1fr;gap:7px;font-size:18px"><${Oled} dev=${x.dev} v=${shownOf(x) ?? x.sent} w=${118} dim=${x.status === 'lost'} />
+            <span style="font-size:14px;display:flex;flex-direction:column;justify-content:space-between"><span><${Batt} v=${x.battery} /><br />${x.battery ?? '-'}%</span><${Bars} n=${x.status === 'lost' ? 0 : x.bars} /></span></span>
+          <span style="display:block;font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${who(x)}</span>
+          <span style=${`font-size:13px;color:${x.status === 'lost' ? '#c0202c' : '#5a6684'}`}>${ago(x.ago)}</span></a>`;
       })}</div>
-    <div style="margin-top:auto;background:#fff;border-top:3px solid #cdd6e8;padding:12px 22px">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;white-space:nowrap"><b style="font-size:23px;overflow:hidden;text-overflow:ellipsis">${idText(d.dev)} ${d.names.join(' · ')}</b><${Tag} text=${word} color=${color} />
+    <div style="background:#fff;border-top:3px solid #cdd6e8;padding:12px 22px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;white-space:nowrap"><b style="font-size:23px;overflow:hidden;text-overflow:ellipsis">${idText(d.dev)} ${d.name ? `${TN[d.team]} ${d.name}` : '맡은 캐릭터 없음'}</b><${Tag} text=${word} color=${color} />
         ${d.fake && html`<${Tag} text="가짜 장치" color="#7d89a8" />`}${d.vibe > 0 && html`<${Tag} text=${`진동: ${VIBE[d.vibe]}`} color="#b01ca6" />`}</div>
       <div style="display:grid;grid-template-columns:200px 200px 1fr;gap:16px;font-size:27px">
         <span><span style="font-size:15px;color:#5a6684;display:block;margin-bottom:4px">서버가 보낸 화면</span><${Oled} dev=${d.dev} v=${d.sent} w=${200} /></span>
         <span><span style=${`font-size:15px;color:${lost || d.status === 'diff' ? '#c0202c' : '#5a6684'};display:block;margin-bottom:4px`}>${lost ? '마지막으로 확인된 화면' : '장치에 떠 있는 화면'}</span><${Oled} dev=${d.dev} v=${shownOf(d)} w=${200} dim=${lost} /></span>
         <span style="font-size:16px;line-height:1.6;padding-top:16px">상태: ${STATE[d.st]}<br />배터리: ${d.battery ?? '-'}%<br />신호: ${lost ? '없음' : `${d.bars} / 4`}${d.chip ? ` · ${d.chip}` : ''}<br />${ago(d.ago)}</span></div>
-      <div class="bs" style="margin-top:10px"><a class="b p" onClick=${() => cmd('dev.find', { slot: d.slot })}>진동으로 찾기</a><a class="b" onClick=${() => cmd('dev.resend', { slot: d.slot })}>화면 다시 보내기</a>
-        <a class="b" onClick=${() => cmd('dev.arrive', { slot: d.slot })}>대신 도착 처리</a><a class="b" onClick=${swap}>예비 장치로 교체</a></div>
+      <div class="bs" style="margin-top:10px"><a class="b p" onClick=${() => cmd('dev.find', { dev: d.dev })}>진동으로 찾기</a><a class="b" onClick=${() => cmd('dev.resend', { dev: d.dev })}>화면 다시 보내기</a>
+        <a class=${`b ${d.st === 'moving' || d.st === 'dead' ? '' : 'dis'}`} onClick=${() => cmd('dev.arrive', { dev: d.dev })}>${d.st === 'dead' ? '대신 복귀 처리' : '대신 도착 처리'}</a>
+        <a class=${`b ${d.st === 'moving' || d.st === 'fight' ? '' : 'dis'}`} onClick=${move}>다른 장치로 옮기기</a></div>
       ${d.fake && html`<div class="bs" style="margin-top:8px;font-size:15px"><span style="color:#5a6684">가짜 장치 조작</span><a class="b" onClick=${() => cmd('dev.fake', { dev: d.dev, action: 'press' })}>버튼 누르기</a>
         <a class=${`b ${d.off ? 'on' : ''}`} onClick=${() => cmd('dev.fake', { dev: d.dev, action: 'power' })}>${d.off ? '전원 켜기' : '전원 끄기'}</a>
         <a class=${`b ${d.frozen ? 'on' : ''}`} onClick=${() => cmd('dev.fake', { dev: d.dev, action: 'freeze' })}>${d.frozen ? '화면 멈춤 풀기' : '화면 멈추기'}</a></div>`}
-      <div class="bs" style="margin-top:8px;font-size:15px"><span style="color:#5a6684">예비 장치</span>
-        ${v.spares.length ? v.spares.map((s) => html`<span key=${s.dev}>${idText(s.dev)} ${s.ago !== null && s.ago < 6 ? `켜짐 ${s.battery ?? '-'}%` : '꺼짐'}${s.fake ? html` <a class="b" style="padding:3px 10px;font-size:14px" onClick=${() => cmd('dev.fake', { dev: s.dev, action: 'power' })}>${s.off ? '켜기' : '끄기'}</a>` : ''}</span>`) : '없음'}</div>
     </div></div>`;
 }

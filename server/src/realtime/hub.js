@@ -28,7 +28,7 @@ const COMMANDS = {
   spell: ['team', (h, c, a) => h.engine.spellHit(c.team, Number(a.sid), a.t)],
   deploy: ['team', (h, c, a) => h.engine.deploy(c.team, !!a.on)],
   arrive: ['team', (h, c, a) => h.engine.arrive(c.team, a.ref)],
-  recall: ['team', (h, c, a) => h.engine.recall(c.team, Number(a.slot))],
+  recall: ['team', (h, c, a) => h.engine.recall(c.team, Number(a.dev))],
   undo: ['team', (h, c) => ({ label: h.engine.undo(c.team) })],
 
   charge: ['admin', (h, c, a) => h.engine.setCharge(a.sec)],
@@ -42,10 +42,10 @@ const COMMANDS = {
   'cards.remove': ['admin', (h, c, a) => h.removeCard(a)],
   arena: ['admin', (h, c, a) => h.saveArena(a)],
 
-  'dev.find': ['admin', (h, c, a) => h.wrists.find(Number(a.slot))],
-  'dev.resend': ['admin', (h, c, a) => h.wrists.resend(Number(a.slot))],
-  'dev.swap': ['admin', (h, c, a) => ({ dev: h.wrists.swap(Number(a.slot)) })],
-  'dev.arrive': ['admin', (h, c, a) => h.engine.button(Number(a.slot)) || no('이동 중이거나 복귀 중인 캐릭터가 아닙니다')],
+  'dev.find': ['admin', (h, c, a) => h.wrists.find(Number(a.dev))],
+  'dev.resend': ['admin', (h, c, a) => h.wrists.resend(Number(a.dev))],
+  'dev.move': ['admin', (h, c, a) => ({ dev: h.engine.moveDevice(Number(a.dev)) })],
+  'dev.arrive': ['admin', (h, c, a) => h.engine.button(Number(a.dev)) || no('이동 중이거나 복귀 중인 캐릭터가 아닙니다')],
   'dev.fake': ['admin', (h, c, a) => (h.wrists.fake ? h.wrists.fake.control(Number(a.dev), a.action) : no('가짜 장치를 쓰는 중이 아닙니다'))],
 };
 const no = (reason) => {
@@ -53,8 +53,8 @@ const no = (reason) => {
 };
 
 class Hub {
-  constructor({ server, engine, cards, store, auth, wrists, settings, today, photos = {}, now = () => performance.now() }) {
-    Object.assign(this, { engine, cards, store, auth, wrists, settings, today, photos, now });
+  constructor({ server, engine, cards, store, auth, wrists, settings, today, photos = {}, build = '', now = () => performance.now() }) {
+    Object.assign(this, { engine, cards, store, auth, wrists, settings, today, photos, build, now });
     this.arena = { ext: null, v: 0, k: 100, ...store.read('arena.json', {}) };
     this.clients = new Set();
     this.done = new Map(); // 처리한 명령 id -> 보냈던 답
@@ -176,7 +176,7 @@ class Hub {
     if (typeof text !== 'string' || text.length > 200000) no('파일이 너무 큽니다');
     let done;
     try {
-      done = this.cards.addMany(text, this.settings.roles.map((r) => r.slot));
+      done = this.cards.addMany(text);
     } catch (err) {
       no(err.message);
     }
@@ -216,7 +216,7 @@ class Hub {
   #cards() {
     this.cardsView ??= this.cards.list().map((c) => {
       const p = this.photos[c.id];
-      return { id: c.id, no: c.no, name: c.name, unit: c.unitName ?? c.name, kind: c.kind, rarity: c.rarity, elixir: c.elixir ?? null, slot: c.slot ?? null, added: this.cards.isAdded(c.id), photo: p ? `/photos/${c.id}.${p.ext}?v=${p.v}` : null, fields: fields(c) };
+      return { id: c.id, no: c.no, name: c.name, unit: c.unitName ?? c.name, kind: c.kind, rarity: c.rarity, elixir: c.elixir ?? null, anywhere: !!c.anywhere, added: this.cards.isAdded(c.id), photo: p ? `/photos/${c.id}.${p.ext}?v=${p.v}` : null, fields: fields(c) };
     });
     return this.cardsView;
   }
@@ -233,6 +233,7 @@ class Hub {
     const s = e.state;
     const tally = s.tally.date === this.today() ? s.tally : { blue: 0, red: 0, games: 0 };
     return {
+      build: this.build, // 화면 파일이 바뀌었는지 화면이 알아보는 값
       phase: s.phase,
       paused: s.paused,
       pauseReason: s.pauseReason,
@@ -247,7 +248,7 @@ class Hub {
       tally: { blue: tally.blue, red: tally.red, games: tally.games },
       online: { blue: this.#count('player', 'blue') > 0, red: this.#count('player', 'red') > 0 },
       ready: s.ready,
-      devices: { ok: this.settings.roles.filter((r) => this.wrists.connected(r.slot)).length, total: this.settings.roles.length },
+      devices: { ok: this.wrists.ids.filter((d) => this.wrists.connected(d)).length, total: this.wrists.ids.length },
       arena: this.arena.ext ? { src: `/photos/arena.${this.arena.ext}?v=${this.arena.v}`, k: this.arena.k } : { src: null, k: 100 },
       cards: this.#cards(),
     };
@@ -283,15 +284,16 @@ class Hub {
         deploy: { blue: s.teams.blue.deploy, red: s.teams.red.deploy },
         elixir: t ? floor1(s.teams[t].elixir) : null,
         rows: t && inGame ? e.rowsFor(t) : [],
-        back: t ? Object.entries(s.perf).filter(([, p]) => p.st === 'dead' && p.team === t).map(([slot, p]) => ({ slot: Number(slot), name: e.unitName(p.card) })) : [],
+        back: t ? Object.entries(s.perf).filter(([, p]) => p.st === 'dead' && p.team === t).map(([dev, p]) => ({ dev: Number(dev), name: e.unitName(p.card) })) : [],
         undo: t ? (s.undo.findLast((u) => u.side === t)?.label ?? null) : null,
-        dev: this.settings.roles.map((r) => this.wrists.status(r.slot)),
+        dev: this.wrists.ids.map((d) => this.wrists.status(d)),
         admins: { blue: this.#count('admin', 'blue'), red: this.#count('admin', 'red') },
       };
       if (c.page === 'devices') {
         const v = this.wrists.view();
-        const names = new Map(this.settings.roles.map((r) => [r.slot, [...r.units.map((u) => e.unitName(u)), ...this.cards.added.filter((c) => c.slot === r.slot).map((c) => c.name)]]));
-        out.devs = { ...v, list: v.list.map((d) => ({ ...d, names: names.get(d.slot) })) };
+        // 지금 그 장치가 맡은 캐릭터. 쉬는 장치는 name 이 null 이다
+        const who = (p) => (p.st === 'idle' ? { name: null, team: null } : { name: e.unitName(p.card), team: p.team });
+        out.devs = { ...v, list: v.list.map((d) => ({ ...d, ...who(s.perf[d.dev]) })) };
       }
     }
     return out;

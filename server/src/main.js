@@ -6,7 +6,9 @@
 //   DATA_DIR    저장 폴더 (기본 server/data)
 const http = require('node:http');
 const path = require('node:path');
-const { Engine } = require('./game/engine');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const { Engine, STATE_VERSION } = require('./game/engine');
 const { CardBook } = require('./game/cards');
 const { Store } = require('./store/store');
 const { Auth } = require('./realtime/auth');
@@ -18,6 +20,20 @@ const { fakeWristTransport } = require('./device/fake-wrists');
 
 const ROOT = path.join(__dirname, '..');
 const today = () => new Date().toLocaleDateString('sv'); // 2026-12-20
+
+// 화면 파일 내용을 모두 합쳐 만든 짧은 값. 서버를 다시 켠 뒤 이 값이 달라졌으면 열려 있던 화면이 스스로 새로 고친다.
+function buildOf(dir) {
+  const hash = crypto.createHash('sha1');
+  const walk = (d) => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = path.join(d, f.name);
+      if (f.isDirectory()) walk(p);
+      else if (/\.(js|css|html|json)$/.test(f.name)) hash.update(`${path.relative(dir, p)}\n`).update(fs.readFileSync(p));
+    }
+  };
+  walk(dir);
+  return hash.digest('hex').slice(0, 12);
+}
 
 function loadSettings(store) {
   const base = require(path.join(ROOT, 'defaults', 'settings.json'));
@@ -48,7 +64,15 @@ async function start({ port = Number(process.env.PORT) || 3000, dataDir = proces
 
   // 저장해 둔 경기가 있으면 이어간다. 전투 중이었다면 일시정지 상태로 연다.
   let state = store.read('state.json', null);
-  if (!state || typeof state.phase !== 'string' || !state.perf || !state.teams) state = null;
+  if (!state || typeof state.phase !== 'string' || !state.teams) state = null;
+  // 저장 모양이 다른 예전 경기는 이어갈 수 없다. 대기 중이었으면 전적만 남기고 장치 표를 새로 만든다
+  if (state && state.v !== STATE_VERSION) {
+    if (state.phase === 'lobby') Object.assign(state, { v: STATE_VERSION, perf: undefined, units: [], undo: [] });
+    else {
+      state = null;
+      say('저장된 경기가 예전 형식이라 처음부터 시작합니다.');
+    }
+  }
   // 카드 목록에서 빠진 카드가 저장된 경기에 남아 있으면 버린다 (대기 중이면 지난 덱만 비운다)
   if (state) {
     const teams = Object.values(state.teams);
@@ -66,11 +90,12 @@ async function start({ port = Number(process.env.PORT) || 3000, dataDir = proces
   }
 
   const { link, fake } = openLink(device, relayPort, say);
-  const wrists = new WristHub({ link, engine, cards, settings, store, mode: fake ? 'fake' : 'serial', fake, onButton: (slot) => engine.button(slot) });
-  engine.deviceOk = (slot) => wrists.connected(slot);
+  const wrists = new WristHub({ link, engine, cards, settings, mode: fake ? 'fake' : 'serial', fake, onButton: (dev) => engine.button(dev) });
+  engine.deviceOk = (dev) => wrists.usable(dev);
 
-  const server = http.createServer(createHandler({ publicDir: path.join(ROOT, '..', 'client'), photoDir: store.photoDir }));
-  const hub = new Hub({ server, engine, cards, store, auth, wrists, settings, today, photos: savedCards.photos ?? {} });
+  const publicDir = path.join(ROOT, '..', 'client');
+  const server = http.createServer(createHandler({ publicDir, photoDir: store.photoDir }));
+  const hub = new Hub({ server, engine, cards, store, auth, wrists, settings, today, photos: savedCards.photos ?? {}, build: buildOf(publicDir) });
   engine.onEvent = (ev) => {
     wrists.onEvent(ev);
     if (ev.type === 'result') store.log({ at: new Date().toISOString(), c: 'result', result: ev.result }, today());

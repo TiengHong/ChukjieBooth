@@ -1,5 +1,5 @@
 // 관리자: PIN 로그인, 메뉴, 팀 담당 화면(자기 팀이 받는 공격을 켜고 끈다).
-import { html, at, sv, link, go, useState, useEffect, Card, TN, mmss } from '../ui.js';
+import { html, at, sv, link, go, press as now, useState, useEffect, Card, TN, mmss } from '../ui.js';
 import { S, cmd, toast, token, rehello } from '../net.js';
 import { TC, towerArt } from '../art.js';
 
@@ -24,16 +24,16 @@ export function Pin() {
   };
   const press = (n) => {
     setMsg('');
-    if (n === '지움') setPin(pin.slice(0, -1));
+    if (n === '지움') setPin((p) => p.slice(0, -1));
     else if (n === '확인') enter();
-    else if (pin.length < PIN_LEN) setPin(pin + n);
+    else setPin((p) => (p.length < PIN_LEN ? p + n : p)); // 빠르게 이어 눌러도 빠지지 않게 앞의 값에 붙인다
   };
   const guide = lock ? `여러 번 틀렸습니다. ${lock}초 뒤에 다시 시도하세요` : !pinSet ? (first === null ? `처음 켰습니다. 관리자 PIN ${PIN_LEN}자리를 정하세요` : '같은 PIN을 한 번 더 입력하세요') : `PIN ${PIN_LEN}자리를 입력하세요`;
   return html`<div class="bg"></div>
     ${at(0, 150, 800, 130, html`<span style="font-size:46px">${pinSet ? '관리자 로그인' : '관리자 PIN 정하기'}</span><span style="font-size:22px">${guide}</span>`, '', 'o ctr')}
     ${at(260, 310, 280, 50, Array.from({ length: PIN_LEN }, (_, i) => html`<i style=${`width:38px;height:38px;border-radius:50%;border:4px solid #fff;background:${i < pin.length ? '#fff' : 'none'}`}></i>`), 'display:flex;justify-content:space-between')}
     ${at(60, 366, 680, 36, msg, 'font-size:21px;color:#ffb3b8', 'ctr')}
-    ${at(190, 410, 420, 560, [1, 2, 3, 4, 5, 6, 7, 8, 9, '지움', 0, '확인'].map((n) => html`<a class=${`btn o tap ${n === '확인' ? 'gre' : n === '지움' ? 'gry' : 'blu'} ${lock ? 'dis' : ''}`} style=${`font-size:${typeof n === 'number' ? 42 : 28}px`} onClick=${() => press(n)}>${n}</a>`), 'display:grid;grid-template-columns:repeat(3,1fr);gap:16px')}
+    ${at(190, 410, 420, 560, [1, 2, 3, 4, 5, 6, 7, 8, 9, '지움', 0, '확인'].map((n) => html`<a class=${`btn o tap ${n === '확인' ? 'gre' : n === '지움' ? 'gry' : 'blu'} ${lock ? 'dis' : ''}`} style=${`font-size:${typeof n === 'number' ? 42 : 28}px`} ...${now(() => press(n))}>${n}</a>`), 'display:grid;grid-template-columns:repeat(3,1fr);gap:16px')}
     <a class="ab o ctr tap" style="left:0;right:0;top:1030px;font-size:24px;padding:14px" ...${link('/')}>돌아가기</a>`;
 }
 
@@ -51,7 +51,8 @@ export function Menu() {
 }
 
 const PHASE = { lobby: '대기', loading: '로딩', draft: '드래프트', ready: '전투 준비', battle: '전투 중', result: '결과' };
-const DEV_WORD = { lost: '연결 끊김', diff: '화면 다름', low: '배터리 부족' };
+const DEV_WORD = { lost: '연결 끊김', diff: '화면 다름', low: '배터리 부족', dup: 'ID 겹침' };
+const idText = (dev) => `ID ${String(dev).padStart(3, '0')}`;
 
 // 관리자 화면 공통 머리띠
 export const Head = ({ title, color = '#2a3350', right }) => html`<div class="hd" style=${`background:${color}`}><span>${title}</span>${right ?? html`<a ...${link('/admin/menu')} style="font-size:20px">관리자 메뉴</a>`}</div>`;
@@ -71,11 +72,11 @@ function Row({ r, t }) {
   const moving = r.st === 'moving';
   return html`<div class="row" style=${r.late ? 'box-shadow:0 0 0 4px #e08a00' : ''}>
     <span>${r.kind === 'tower' ? sv('-60 -70 120 130', 78, towerArt(t, r.tower === 'king')) : html`<${Card} id=${r.card} cls="sm" cost=${false} />`}</span>
-    <div><div style="display:flex;justify-content:space-between;font-size:22px"><b>${r.name}${r.tile ? html` <span style="font-size:17px;color:#5a6684">${r.tile}</span>` : ''}</b><span>${r.hp} / ${r.max}</span></div>
+    <div><div style="display:flex;justify-content:space-between;font-size:22px"><b>${r.name}${r.tile ? html` <span style="font-size:17px;color:#5a6684">${r.tile}${r.dev ? ` · ${idText(r.dev)}` : ''}</span>` : ''}</b><span>${r.hp} / ${r.max}</span></div>
       <div class="hp"><i style=${`width:${(r.hp / r.max) * 100}%;background:${TC[t]}`}></i></div>
       <div class="bs">
         ${moving && html`<span style=${`font-size:17px;color:${r.late ? '#c77700' : '#5a6684'}`}>${r.late ? '도착이 늦습니다' : '이동 중'}</span>
-          <a class="b p" onClick=${() => cmd('arrive', { ref: r.ref })}>도착 처리</a><a class="b" onClick=${() => cmd('recall', { slot: r.slot })}>출격 취소</a>`}
+          <a class="b p" onClick=${() => cmd('arrive', { ref: r.ref })}>도착 처리</a><a class="b" onClick=${() => cmd('recall', { dev: r.dev })}>출격 취소</a>`}
         ${r.atk.map((x) => html`<a key=${x.a} class=${`b ${x.on ? 'on' : ''}`} aria-pressed=${x.on} onClick=${() => cmd('attack', { a: x.a, t: r.ref, on: !x.on })}>${x.name}</a>`)}
         ${r.sp.map((x) => html`<a key=${x.a + x.id} class="b sp" onClick=${() => cmd('special', { a: x.a, id: x.id, t: r.ref })}>${x.label}</a>`)}
         ${r.spell.map((x) => html`<a key=${`s${x.sid}`} class="b sp" onClick=${() => cmd('spell', { sid: x.sid, t: r.ref })}>${x.label} ${x.left}초</a>`)}
@@ -93,8 +94,8 @@ export function TeamAdmin({ team: t }) {
   };
   return html`<div class="adm"><${Head} title=${`${TN[t]} 담당 관리자`} color=${TC[t]} right=${html`<span>${S.paused ? '일시정지 ' : ''}${PHASE[S.phase]}${inGame ? ` ${mmss(S.time)}` : ''} <a ...${link('/admin/menu')} style="font-size:18px;text-decoration:underline;margin-left:10px">메뉴</a></span>`} />
     <div style="padding:14px 22px 2px"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>손목 장치</span>
-      <a ...${link('/devices')} style=${`color:${bad.length ? '#c0202c' : '#2f6fe0'};text-decoration:underline`}>${bad.length ? `${bad[0][0]}번 ${DEV_WORD[bad[0][1]]}${bad.length > 1 ? ` 외 ${bad.length - 1}대` : ''}, ` : ''}장치 관리</a></div>
-      <div style="display:flex;justify-content:space-between">${a.dev.map((st, i) => html`<span class=${`dt ${st === 'lost' ? 'x' : ''}`} style=${st === 'diff' || st === 'low' ? 'background:#e08a00' : ''}>${i + 1}</span>`)}</div></div>
+      <a ...${link('/devices')} style=${`color:${bad.length ? '#c0202c' : '#2f6fe0'};text-decoration:underline`}>${bad.length ? `${idText(bad[0][0])} ${DEV_WORD[bad[0][1]]}${bad.length > 1 ? ` 외 ${bad.length - 1}대` : ''}, ` : ''}장치 관리</a></div>
+      <div style="display:flex;justify-content:space-between">${a.dev.map((st, i) => html`<span class=${`dt ${st === 'lost' ? 'x' : ''}`} style=${st === 'diff' || st === 'low' ? 'background:#e08a00' : st === 'dup' ? 'background:#e03c45' : ''}>${i + 1}</span>`)}</div></div>
     <div class="scroll">
       ${S.paused && html`<div class="row" style="display:block;background:#fff3c4">일시정지: ${S.pauseReason}</div>`}
       ${!inGame && html`<div class="row" style="display:block;line-height:1.7">
@@ -105,7 +106,7 @@ export function TeamAdmin({ team: t }) {
       </div>`}
       ${S.phase === 'ready' && html`<div class="row" style="display:block">두 팀 관리자가 모두 <b>배치 허용</b>을 켜면 전투가 시작됩니다. (블루 ${a.deploy.blue ? '켜짐' : '꺼짐'}, 레드 ${a.deploy.red ? '켜짐' : '꺼짐'})</div>`}
       ${a.rows.map((r) => html`<${Row} key=${r.ref} r=${r} t=${t} />`)}
-      ${a.back.length > 0 && html`<div class="row" style="display:block"><b>대기석으로 돌아가는 중</b><div class="bs" style="margin-top:8px">${a.back.map((x) => html`<a key=${x.slot} class="b" onClick=${() => cmd('recall', { slot: x.slot })}>${x.slot}번 ${x.name} 복귀 처리</a>`)}</div></div>`}
+      ${a.back.length > 0 && html`<div class="row" style="display:block"><b>대기석으로 돌아가는 중</b><div class="bs" style="margin-top:8px">${a.back.map((x) => html`<a key=${x.dev} class="b" onClick=${() => cmd('recall', { dev: x.dev })}>${idText(x.dev)} ${x.name} 복귀 처리</a>`)}</div></div>`}
     </div>
     <div style="background:#fff;padding:16px 22px;border-top:3px solid #cdd6e8">
       <div class="bs"><b style="font-size:24px;color:#b01ca6">엘릭서 ${inGame ? Math.floor(a.elixir) : '-'}</b><span style="margin-left:auto">충전 시간</span>

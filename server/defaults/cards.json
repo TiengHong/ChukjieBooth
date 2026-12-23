@@ -1,9 +1,9 @@
 {
-  "설명": "기본 카드 스펙. 관리자가 바꾼 값은 data/cards.json 에 따로 저장된다. 아처(2명분)와 고블린(3명분)은 이미 합친 값이다.",
+  "설명": "기본 카드 스펙. 관리자가 바꾼 값은 data/cards.json 에 따로 저장된다. 아처(2명분)와 고블린(3명분)은 이미 합친 값이다. anywhere 가 true 인 캐릭터는 상대 진영 칸에도 놓을 수 있다.",
   "cards": [
     { "id": "knight", "no": 1, "name": "기사", "kind": "unit", "rarity": "C", "elixir": 3, "hp": 1766, "damage": 202, "attackSec": 1.2, "targets": "ground" },
     { "id": "archer", "no": 2, "name": "아처", "kind": "unit", "rarity": "C", "elixir": 3, "hp": 608, "damage": 224, "attackSec": 0.9, "targets": "all" },
-    { "id": "goblinbarrel", "no": 3, "name": "고블린통", "unitName": "고블린", "kind": "unit", "rarity": "E", "elixir": 3, "hp": 606, "damage": 375, "attackSec": 1.1, "targets": "ground" },
+    { "id": "goblinbarrel", "no": 3, "name": "고블린통", "unitName": "고블린", "kind": "unit", "rarity": "E", "elixir": 3, "hp": 606, "damage": 375, "attackSec": 1.1, "targets": "ground", "anywhere": true },
     { "id": "minipekka", "no": 4, "name": "미니 P.E.K.K.A", "kind": "unit", "rarity": "R", "elixir": 4, "hp": 1390, "damage": 755, "attackSec": 1.6, "targets": "ground" },
     { "id": "valkyrie", "no": 5, "name": "발키리", "kind": "unit", "rarity": "R", "elixir": 4, "hp": 1907, "damage": 266, "attackSec": 1.5, "targets": "ground", "area": true },
     { "id": "babydragon", "no": 6, "name": "베이비드래곤", "kind": "unit", "rarity": "E", "elixir": 4, "hp": 1152, "damage": 168, "attackSec": 1.5, "targets": "all", "area": true, "flying": true },

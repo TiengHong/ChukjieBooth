@@ -1,5 +1,5 @@
 // 전투 화면(/blue/battle, /red/battle)과 전장. 전장(Field)은 TV도 함께 쓴다.
-import { html, at, raw, link, Component, useState, Card, cardOf, TN, mmss } from '../ui.js';
+import { html, at, raw, link, press, Component, useState, Card, cardOf, TN, mmss } from '../ui.js';
 import { S, cmd, toast } from '../net.js';
 import { F, TC, cardArt, fieldArt, towerArt, rubbleArt, tileAt, tilePos, towerPos } from '../art.js';
 
@@ -29,7 +29,15 @@ const bar = (y, w, ratio, color, num, up, big = true) => {
 };
 
 // bottom = 아래에 오는 팀. pick = 고른 카드(놓을 수 있는 칸을 밝힌다). numbers = HP 숫자 표시.
-export function Field({ bottom, pick = null, onTile, numbers = false }) {
+// 전장에 보이는 값(타워, 캐릭터, 건물, 마법, 카드)이 바뀔 때만 다시 그린다. 시간과 엘릭서만 바뀐 상태는 건너뛴다.
+const fieldState = () => [S.towers, S.units, S.buildings, S.spells, S.cards];
+export class Field extends Component {
+  shouldComponentUpdate(n) {
+    const p = this.props;
+    return n.bottom !== p.bottom || n.pick !== p.pick || n.numbers !== p.numbers || fieldState().some((v, i) => v !== this.seen[i]);
+  }
+  render({ bottom, pick = null, numbers = false }) {
+  this.seen = fieldState();
   const flip = bottom === 'red';
   const towers = TEAMS.flatMap((team) => ['a', 'king', 'd'].map((key) => {
     const t = S.towers[team][key], p = towerPos(team, key, bottom), king = key === 'king', w = king ? 96 : 80;
@@ -45,7 +53,7 @@ export function Field({ bottom, pick = null, onTile, numbers = false }) {
   const tiles = [];
   if (pick) for (let c = 0; c < 4; c++) for (let r = 0; r < 7; r++) {
     const tile = tileAt(c, r, flip);
-    if (tile && (pick.kind === 'spell' || r > 3)) tiles.push(html`<rect key=${tile} class="tile" aria-label=${tile} x=${F.GX + c * F.TW + 4} y=${F.GY + r * F.TH + 4} width=${F.TW - 8} height=${F.TH - 8} rx="10" onClick=${() => onTile(tile)} />`);
+    if (tile && (pick.kind === 'spell' || pick.anywhere || r > 3)) tiles.push(html`<rect key=${tile} class="tile" aria-label=${tile} x=${F.GX + c * F.TW + 4} y=${F.GY + r * F.TH + 4} width=${F.TW - 8} height=${F.TH - 8} rx="10" onClick=${() => this.props.onTile(tile)} />`);
   }
   return html`<${Backdrop} bottom=${bottom} />
     <svg class="ab" style="inset:0" viewBox="0 0 800 952" width="100%" height="100%">
@@ -68,12 +76,13 @@ export function Field({ bottom, pick = null, onTile, numbers = false }) {
       })}
       ${tiles}
     </svg>`;
+  }
 }
 
 // HP 목록에 쓸 줄: 그 팀의 캐릭터, 건물, 타워
 export const hpList = (team) => [
-  ...[...S.units, ...S.buildings].filter((u) => u.team === team).map((u) => ({ key: u.ref, name: cardOf(u.card).unit + (u.st === 'moving' ? ' (이동 중)' : ''), hp: u.hp, max: u.max })),
-  ...towerOrder(team).map((k, i) => ({ key: k, name: TOWER_NAME[i], ...S.towers[team][k] })),
+  ...[...S.units, ...S.buildings].filter((u) => u.team === team).map((u) => ({ key: u.ref, card: u.card, name: cardOf(u.card).unit + (u.st === 'moving' ? ' (이동 중)' : ''), hp: u.hp, max: u.max })),
+  ...towerOrder(team).map((k, i) => ({ key: k, king: k === 'king', name: TOWER_NAME[i], ...S.towers[team][k] })),
 ];
 
 // HP 목록 창: 플레이어에게는 숫자 없이 막대만 보여준다
@@ -106,8 +115,8 @@ export function Battle({ team: t, name }) {
     <div class="board next" style=${`left:12px;top:972px;width:118px;height:200px;${vars}`}><div class="o" style="text-align:center;font-size:21px;margin:10px 0 12px">다음</div>
       <div style="width:80px;margin:0 auto">${my.next && html`<${Card} id=${my.next} cls="sm" />`}</div></div>
     <div class="board" style=${`left:140px;top:972px;width:648px;height:292px;${vars}`}></div>
-    ${at(156, 988, 616, 190, my.hand.map((h, i) => html`<a key=${i} class="tap" aria-label=${cardOf(h.id).name} onClick=${() => tap(h)}><${Card} id=${h.id} cls=${h.lock ? 'off' : h.id === sel ? 'sel' : ''} /></a>`), '', 'hand')}
-    ${at(176, 1214, 596, 38, Array.from({ length: my.max }, (_, i) => html`<i style="background:#0b1024;border-radius:3px;overflow:hidden"><i style=${`display:block;height:100%;width:${Math.max(0, Math.min(1, my.elixir - i)) * 100}%;background:linear-gradient(#ff9df7 45%,#d42bc8 45%)`}></i></i>`), 'background:#10131f;border-radius:10px;padding:5px;display:grid;grid-template-columns:repeat(10,1fr);gap:4px')}
+    ${at(156, 988, 616, 190, my.hand.map((h, i) => html`<a key=${i} class="tap" aria-label=${cardOf(h.id).name} ...${press(() => tap(h))}><${Card} id=${h.id} cls=${h.lock ? 'off' : h.id === sel ? 'sel' : ''} /></a>`), '', 'hand')}
+    ${at(176, 1214, 596, 38, Array.from({ length: my.max }, (_, i) => html`<i style="background:#0b1024;border-radius:3px;overflow:hidden"><i class="fill" style=${`transform:scaleX(${Math.max(0, Math.min(1, my.elixir - i))});background:linear-gradient(#ff9df7 45%,#d42bc8 45%)`}></i></i>`), 'background:#10131f;border-radius:10px;padding:5px;display:grid;grid-template-columns:repeat(10,1fr);gap:4px')}
     ${at(118, 1190, 66, 74, Math.floor(my.elixir), 'background:radial-gradient(circle at 35% 30%,#ff8bf5,#c01fc9 60%,#8f0f9c);border:4px solid #10131f;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;font-size:36px', 'o ctr')}
     ${S.paused && html`<div class="pop ctr"><div class="o" style="font-size:80px;color:#ffd34d">일시정지</div><div style="font-size:24px;margin-top:10px;padding:0 60px">${S.pauseReason}</div></div>`}
     ${name === 'status' && html`<${Status} t=${t} />`}`;

@@ -44,8 +44,7 @@ test('펌웨어의 신호 번호가 서버와 같다', () => {
   for (const [name, value] of Object.entries(VIBE)) assert.equal(numberIn(wrist, `VIBE_${name}`), value, `진동 ${name}`);
   assert.equal(numberIn(screen, 'BATTERY_UNKNOWN'), BATTERY_UNKNOWN);
   // 서버가 정한 장치 수가 펌웨어가 고를 수 있는 ID 범위 안에 있다
-  const ids = [...settings.roles.map((r) => r.slot), ...settings.spareDevices];
-  assert.ok(Math.max(...ids) <= numberIn(wrist, 'MAX_ID') && Math.min(...ids) >= 1);
+  assert.ok(settings.deviceCount >= 1 && settings.deviceCount <= numberIn(wrist, 'MAX_ID'));
 });
 
 test('장치 화면의 캐릭터 이름이 카드 설정과 같다', () => {
@@ -65,21 +64,19 @@ test('장치 화면의 캐릭터 이름이 카드 설정과 같다', () => {
 function world() {
   const clock = { t: 0 };
   const link = Object.assign(new EventEmitter(), { connected: true, info: { path: 'test' }, sent: null, sendState(s) { this.sent = s; return true; } });
-  const perf = Object.fromEntries(settings.roles.map((r) => [r.slot, { st: 'idle', uid: null }]));
+  const perf = Object.fromEntries(Array.from({ length: settings.deviceCount }, (_, i) => [i + 1, { st: 'idle', uid: null }]));
   const engine = { state: { perf, units: [], paused: false, timeLeft: 180 } };
   const presses = [];
-  const files = {};
   const hub = new WristHub({
-    link, engine, settings, mode: 'serial', now: () => clock.t, onButton: (slot) => presses.push(slot),
+    link, engine, settings, mode: 'serial', now: () => clock.t, onButton: (dev) => presses.push(dev),
     cards: new Map(cardList.map((c) => [c.id, c])),
-    store: { read: (f, d) => files[f] ?? d, write: (f, v) => { files[f] = v; } },
   });
   // 펌웨어가 보내는 모양 그대로 (wrist.h 의 sendStatus, sendButton)
   const status = (id, { battery = 80, screen = P.SCREEN.IDLE, card = 0, hp = 0, tile = 0, chip = 1, fw = 1, mac = `24:6f:28:00:00:${id.toString(16).padStart(2, '0')}` } = {}) =>
     link.emit('wrist', { mac, rssi: -50, type: WRIST.STATUS, data: Buffer.from([id, battery, screen, card, hp & 255, hp >> 8, tile, chip, fw]) });
   const button = (id, press, boot, mac = `24:6f:28:00:00:${id.toString(16).padStart(2, '0')}`) =>
     link.emit('wrist', { mac, rssi: -50, type: WRIST.BUTTON, data: Buffer.from([id, press, boot]) });
-  const row = (slot) => hub.view().list.find((x) => x.slot === slot);
+  const row = (dev) => hub.view().list.find((x) => x.dev === dev);
   return { clock, link, hub, engine, perf, presses, status, button, row };
 }
 
@@ -113,8 +110,11 @@ test('도착 버튼: 되풀이해 온 같은 누름은 한 번만, 껐다 켠 �
   assert.deepEqual(w.presses, [5, 5]);
   w.button(5, 42, 200); // 껐다 켜서 순번이 우연히 같아도 부팅 값이 다르다
   assert.deepEqual(w.presses, [5, 5, 5]);
-  w.button(13, 1, 1); // 자리에 배정되지 않은 예비 장치의 버튼은 아무 일도 하지 않는다
+  w.button(settings.deviceCount + 1, 1, 1); // 명단에 없는 ID의 버튼은 아무 일도 하지 않는다
   assert.deepEqual(w.presses, [5, 5, 5]);
+  // 새 캐릭터를 맡길 수 있는 장치: 신호가 잡히고 ID를 고르는 중이 아니어야 한다
+  w.status(6, { screen: LOCAL_SCREEN.SETUP });
+  assert.deepEqual([w.hub.usable(5), w.hub.usable(6), w.hub.usable(7)], [true, false, false]);
 });
 
 test('같은 ID를 가진 장치가 두 대면 ID 겹침으로 알린다', () => {

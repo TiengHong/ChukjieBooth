@@ -41,27 +41,29 @@ function withValues(card, values) {
 }
 
 // ───── JSON 파일로 추가하는 캐릭터 ─────
-// 파일 모양: { "cards": [ { "name": "마법사", "slot": 4, "elixir": 5, "hp": 754, "damage": 281, "attackSec": 1.4, "targets": "all", "area": true } ] }
+// 파일 모양: { "cards": [ { "name": "마법사", "elixir": 5, "hp": 754, "damage": 281, "attackSec": 1.4, "targets": "all", "area": true } ] }
 const MAX_ADDED = 30;
 const MAX_NAME = 12;
 const TARGETS = { ground: 'ground', all: 'all', building: 'building', 지상: 'ground', 모두: 'all', 건물: 'building' };
 const RARITY = ['C', 'R', 'E', 'L', 'X'];
-const NEW_KEYS = ['name', 'slot', 'elixir', 'hp', 'damage', 'attackSec', 'targets', 'area', 'flying', 'rarity'];
+const NEW_KEYS = ['name', 'elixir', 'hp', 'damage', 'attackSec', 'targets', 'area', 'flying', 'rarity'];
+const OLD_KEYS = ['slot']; // 예전 양식의 항목. 손목 장치는 이제 자동으로 배정하므로 적혀 있어도 쓰지 않는다
 const EXAMPLE = {
   설명: [
     'cards 안에 캐릭터를 원하는 만큼 적는다. 같은 이름을 다시 올리면 그 캐릭터가 새 값으로 바뀐다.',
-    'name 이름(12자까지), slot 이 캐릭터를 맡을 사람의 손목 장치 ID(1~12), elixir 1~10, hp 1~9999, damage 0~9999, attackSec 공격 시간 0.3~10초',
+    'name 이름(12자까지), elixir 1~10, hp 1~9999, damage 0~9999, attackSec 공격 시간 0.3~10초',
     'targets 공격 대상: ground 지상만, all 지상과 공중, building 건물과 타워만 (안 적으면 ground)',
     'area 범위 공격이면 true, flying 공중 캐릭터면 true, rarity 카드 테두리 C R E L X (안 적으면 C)',
+    '손목 장치는 적지 않는다. 캐릭터가 나올 때 쉬고 있는 장치가 자동으로 맡는다.',
   ],
   cards: [
-    { name: '마법사', slot: 4, elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all', area: true, rarity: 'R' },
-    { name: '미니언', slot: 11, elixir: 3, hp: 252, damage: 107, attackSec: 1.0, targets: 'all', flying: true },
+    { name: '마법사', elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all', area: true, rarity: 'R' },
+    { name: '미니언', elixir: 3, hp: 252, damage: 107, attackSec: 1.0, targets: 'all', flying: true },
   ],
 };
 
-// 올린 글자를 검사해서 [{ name, slot, ... }] 로 돌려준다. 틀리면 몇 번째 무엇이 틀렸는지 던진다.
-function readNewCards(text, slots) {
+// 올린 글자를 검사해서 [{ name, elixir, ... }] 로 돌려준다. 틀리면 몇 번째 무엇이 틀렸는지 던진다.
+function readNewCards(text) {
   let doc;
   try {
     doc = typeof text === 'string' ? JSON.parse(text.replace(/^\uFEFF/, '')) : text;
@@ -81,11 +83,9 @@ function readNewCards(text, slots) {
     if ([...name].length > MAX_NAME) throw new Error(`${who}: 이름은 ${MAX_NAME}자까지입니다`);
     if (seen.has(name)) throw new Error(`${who}: 파일 안에 같은 이름이 두 번 있습니다`);
     seen.add(name);
-    const extra = Object.keys(raw).find((k) => !NEW_KEYS.includes(k));
+    const extra = Object.keys(raw).find((k) => !NEW_KEYS.includes(k) && !OLD_KEYS.includes(k));
     if (extra) throw new Error(`${who}: 모르는 항목입니다: ${extra}`);
     const card = { name, kind: 'unit' };
-    if (!Number.isInteger(raw.slot) || !slots.includes(raw.slot)) throw new Error(`${who}: slot(맡을 장치 ID)은 ${Math.min(...slots)}~${Math.max(...slots)} 사이 숫자여야 합니다`);
-    card.slot = raw.slot;
     for (const key of ['elixir', 'hp', 'damage', 'attackSec']) {
       const [label, min, max, step] = RANGE[key];
       const v = typeof raw[key] === 'number' ? Number((Math.round(raw[key] / step) * step).toFixed(1)) : NaN;
@@ -105,14 +105,15 @@ function readNewCards(text, slots) {
 }
 
 class CardBook {
-  // edits: { 카드 id: { 항목: 값 } }, added: JSON 파일로 추가한 캐릭터 [{ id, no, name, slot, ... }]
+  // edits: { 카드 id: { 항목: 값 } }, added: JSON 파일로 추가한 캐릭터 [{ id, no, name, ... }]
   constructor(defaults, edits = {}, added = []) {
     this.base = new Map(defaults.cards.map((c) => [c.id, c]));
     this.added = [];
     for (const c of Array.isArray(added) ? added : []) {
       if (c && typeof c.id === 'string' && /^x\d+$/.test(c.id) && Number.isInteger(c.no) && !this.base.has(c.id)) {
-        this.added.push(c);
-        this.base.set(c.id, c);
+        const { slot, ...card } = c; // 예전 저장본에 남은 장치 번호는 버린다
+        this.added.push(card);
+        this.base.set(card.id, card);
       }
     }
     this.edits = {};
@@ -147,8 +148,8 @@ class CardBook {
   }
 
   // JSON 파일의 캐릭터를 넣는다. 추가했던 이름이면 새 값으로 바꾼다. 하나라도 틀리면 아무것도 넣지 않는다.
-  addMany(text, slots) {
-    const list = readNewCards(text, slots);
+  addMany(text) {
+    const list = readNewCards(text);
     const next = [...this.added];
     const changed = [];
     let fresh = 0;
