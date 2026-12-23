@@ -24,7 +24,7 @@ export function toast(text) {
 const send = (msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg));
 const sayHello = () => role && send({ t: 'hello', ...role, token: token.get() });
 
-// 이 화면의 역할을 서버에 알린다: { role: 'player' | 'admin' | 'tv' | 'guest', team, page }
+// 이 화면의 역할을 서버에 알린다: { role: 'player' | 'admin' | 'tv' | 'guest', team }
 export function hello(next) {
   role = next;
   net.loaded = false;

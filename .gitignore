@@ -1,8 +1,2 @@
-# Arduino IDE에서 '컴파일된 바이너리 내보내기'를 하면 스케치 폴더에 생김
-firmware/**/build/
-
-# make_glyphs.py를 돌리면 생길 수 있음
-__pycache__/
-
 # Claude Code 설정 (이 PC에서만 쓰는 것)
 .claude/

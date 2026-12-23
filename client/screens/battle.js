@@ -1,6 +1,6 @@
 // 전투 화면(/blue/battle, /red/battle)과 전장. 전장(Field)은 TV도 함께 쓴다.
-import { html, at, raw, link, press, Component, useState, Card, cardOf, TN, mmss } from '../ui.js';
-import { S, cmd, toast } from '../net.js';
+import { html, at, raw, link, press, Component, useState, useEffect, useRef, Card, cardOf, TN, mmss } from '../ui.js';
+import { S, cmd } from '../net.js';
 import { F, TC, cardArt, fieldArt, towerArt, rubbleArt, tileAt, tilePos, towerPos } from '../art.js';
 
 const TEAMS = ['blue', 'red'];
@@ -70,7 +70,7 @@ export class Field extends Component {
           ${c.photo
             ? html`<image href=${c.photo} x="-22" y="-33" width="44" height="58" preserveAspectRatio="xMidYMid slice" clip-path="url(#ph)" /><rect x="-22" y="-33" width="44" height="58" rx="8" fill="none" stroke=${color} stroke-width="4" />`
             : html`<g transform="translate(0 6) scale(.47)" ...${raw(cardArt(c.name))} />`}
-          ${moving ? text(-35, '이동 중', 14) : bar(-46, 68, u.hp / u.max, color, numbers ? u.hp : null, true, false)}
+          ${moving ? text(-35, `이동 ${u.left}초`, 14) : bar(-46, 68, u.hp / u.max, color, numbers ? u.hp : null, true, false)}
           ${text(42, c.unit, 15)}
         </g>`;
       })}
@@ -97,12 +97,32 @@ function Status({ t }) {
 
 export function Battle({ team: t, name }) {
   const [sel, setSel] = useState(null); // 고른 카드. 서버 상태가 계속 와도 그대로 남는다
+  // 잠깐(2.6초) 띄울 알림. id = 어느 카드 이야기인지, text = 서버가 카드 내기를 거절한 이유(잠긴 카드를 눌렀을 때는 없다)
+  const [warn, setWarn] = useState(null);
+  const sawLock = useRef(false); // 이 알림이 뜬 뒤로 그 카드가 잠겨 있는 것을 본 적이 있는가
   const my = S.my;
+  const notify = (w) => {
+    sawLock.current = false;
+    setWarn(w);
+  };
+  useEffect(() => {
+    if (!warn) return;
+    const timer = setTimeout(() => setWarn(null), 2600);
+    return () => clearTimeout(timer);
+  }, [warn]);
+  // 카드가 잠긴 이유는 눌렀을 때의 글자를 붙들어 두지 않고 지금 상태에서 읽는다.
+  // 그래서 누른 뒤 엘릭서가 차서 낼 수 있게 되면 "엘릭서가 부족합니다"가 바로 사라진다. 낸 뒤까지 남아 있지 않는다.
+  const lock = warn && my.hand.find((h) => h.id === warn.id)?.lock;
+  if (lock) sawLock.current = true;
+  const note = warn && (lock ? `${cardOf(warn.id).name}: ${lock}` : sawLock.current ? null : warn.text);
   const picked = sel && my.hand.some((h) => h.id === sel && !h.lock) ? cardOf(sel) : null;
-  const tap = (h) => (h.lock ? toast(h.lock) : setSel(sel === h.id ? null : h.id));
-  const place = (tile) => {
+  const tap = (h) => (h.lock ? notify({ id: h.id }) : (setWarn(null), setSel(sel === h.id ? null : h.id)));
+  const place = async (tile) => {
+    const id = picked.id;
     setSel(null);
-    cmd('play', { card: picked.id, tile });
+    setWarn(null);
+    const ack = await cmd('play', { card: id, tile }, { quiet: true });
+    if (!ack.ok) notify({ id, text: ack.reason }); // 거절된 이유를 알린다. 그 카드가 잠겨서라면 잠겨 있는 동안만 보인다
   };
   const vars = `--c:${TC[t]};--d:${DARK[t]};--l:${LIGHT[t]}`;
   return html`${at(0, 0, 800, 952, html`<${Field} bottom=${t} pick=${picked} onTile=${place} />`)}
@@ -119,5 +139,6 @@ export function Battle({ team: t, name }) {
     ${at(176, 1214, 596, 38, Array.from({ length: my.max }, (_, i) => html`<i style="background:#0b1024;border-radius:3px;overflow:hidden"><i class="fill" style=${`transform:scaleX(${Math.max(0, Math.min(1, my.elixir - i))});background:linear-gradient(#ff9df7 45%,#d42bc8 45%)`}></i></i>`), 'background:#10131f;border-radius:10px;padding:5px;display:grid;grid-template-columns:repeat(10,1fr);gap:4px')}
     ${at(118, 1190, 66, 74, Math.floor(my.elixir), 'background:radial-gradient(circle at 35% 30%,#ff8bf5,#c01fc9 60%,#8f0f9c);border:4px solid #10131f;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;font-size:36px', 'o ctr')}
     ${S.paused && html`<div class="pop ctr"><div class="o" style="font-size:80px;color:#ffd34d">일시정지</div><div style="font-size:24px;margin-top:10px;padding:0 60px">${S.pauseReason}</div></div>`}
-    ${name === 'status' && html`<${Status} t=${t} />`}`;
+    ${name === 'status' && html`<${Status} t=${t} />`}
+    ${note && html`<div class="toast" role="status">${note}</div>`}`;
 }

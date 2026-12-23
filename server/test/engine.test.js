@@ -7,6 +7,7 @@ const settings = require('../defaults/settings.json');
 const defaults = require('../defaults/cards.json');
 
 const T = settings.towers;
+const MOVE = settings.moveSec;
 const book = () => new CardBook(defaults);
 const make = (extra = {}) => new Engine({ cards: book(), settings, today: () => '2026-12-20', ...extra });
 
@@ -26,12 +27,12 @@ function battle(blue, red, extra) {
   e.deploy('red', true);
   return e;
 }
-// 카드를 내고 도착까지 시킨 뒤 그 캐릭터를 가리키는 이름을 돌려준다
+// 카드를 내고, 이동 시간을 기다리지 않고 바로 도착시킨 뒤 그 캐릭터를 가리키는 이름을 돌려준다
 function put(e, team, card, tile) {
   e.state.teams[team].elixir = 10;
   e.play(team, card, tile);
   const u = e.state.units.at(-1);
-  e.button(u.dev);
+  Object.assign(u, { st: 'fight', left: 0 });
   return `u${u.uid}`;
 }
 const unit = (e, ref) => e.state.units.find((u) => `u${u.uid}` === ref);
@@ -104,6 +105,24 @@ test('엘릭서: 4초에 1, 최대 10, 충전 시간은 양 팀에 똑같이', (
   rejects(() => e.setCharge(10.1), /충전 시간/);
 });
 
+test('엘릭서가 화면에 보이는 만큼 있으면 카드를 낼 수 있다 (더해 가며 생긴 끝자리 차이는 봐준다)', () => {
+  const e = battle(['knight', 'archer'], []);
+  const me = e.state.teams.blue;
+  me.elixir = 0;
+  run(e, 3 * settings.chargeSec); // 딱 3이어야 하지만 0.1초씩 더해 가면 2.9999999999999933처럼 끝자리가 모자란다
+  assert.ok(Math.abs(me.elixir - 3) < 1e-9);
+  assert.equal(e.blockReason('blue', 'knight'), null);
+  me.elixir = 2.9999999999999933; // 실제로 나오는 값. 화면에는 3.0으로 보인다
+  assert.equal(e.blockReason('blue', 'knight'), null);
+  e.play('blue', 'knight', 'A1');
+  assert.equal(me.elixir, 0); // 모자란 끝자리 때문에 0 아래로 내려가지 않는다
+  me.elixir = 2.99; // 화면에 2.9로 보이면 정말 모자란 것이다
+  assert.match(e.blockReason('blue', 'archer'), /엘릭서가 부족합니다/);
+  rejects(() => e.play('blue', 'archer', 'B1'), /엘릭서가 부족합니다/);
+  me.elixir = 3;
+  assert.equal(e.blockReason('blue', 'archer'), null);
+});
+
 test('카드 내기: 손패 순환, 엘릭서 차감, 진영 검사', () => {
   const e = battle(['knight', 'archer', 'fireball', 'valkyrie', 'monk', 'prince'], []);
   const me = e.state.teams.blue;
@@ -130,51 +149,92 @@ test('팀당 3명: 이동 중인 캐릭터도 센다', () => {
   assert.equal(e.blockReason('blue', 'log'), null); // 마법은 낼 수 있다
 });
 
-test('같은 캐릭터는 전장에 하나만. 죽으면 다른 장치가 맡아 바로 다시 나올 수 있다', () => {
-  let ok = true;
-  const e = battle(['knight'], ['prince'], { deviceOk: () => ok });
+test('같은 캐릭터는 전장에 하나만 (두 팀 합쳐서). 죽으면 바로 다시 나올 수 있다', () => {
+  const e = battle(['knight'], ['prince', 'knight']);
   const k = put(e, 'blue', 'knight', 'A1');
   e.state.teams.blue.hand[0] = 'knight';
+  e.state.teams.blue.elixir = 10;
   assert.match(e.blockReason('blue', 'knight'), /아직 전장/);
+  assert.match(e.blockReason('red', 'knight'), /아직 전장/); // 상대 팀도 못 낸다
+  assert.equal(e.blockReason('blue', 'log'), null); // 마법은 낼 수 있다
   const prince = put(e, 'red', 'prince', 'A4');
   while (unit(e, k)) e.special('blue', prince, 'charge', k);
-  assert.equal(e.state.perf[1].st, 'dead');
-  e.state.teams.blue.elixir = 10;
   assert.equal(e.blockReason('blue', 'knight'), null);
-  e.button(1); // 대기석에서 버튼
-  assert.equal(e.state.perf[1].st, 'idle');
-  ok = false;
-  assert.match(e.blockReason('blue', 'knight'), /쉬고 있는 손목 장치가 없습니다/);
-  assert.equal(e.blockReason('blue', 'log'), null); // 마법은 장치가 필요 없다
+  e.play('blue', 'knight', 'B1');
+  assert.deepEqual(e.state.units.map((u) => [u.card, u.tile, u.st]), [['prince', 'A4', 'fight'], ['knight', 'B1', 'moving']]);
 });
 
-test('손목 장치 자동 배정: 가장 오래 쉰 장치부터, 끊긴 장치는 건너뛰고, 다른 장치로 옮길 수 있다', () => {
-  const off = new Set([2]);
-  const e = battle(['knight', 'archer', 'valkyrie'], ['prince', 'giant', 'monk'], { deviceOk: (d) => !off.has(d) });
-  assert.deepEqual(e.devs, Array.from({ length: settings.deviceCount }, (_, i) => i + 1));
-  const k = put(e, 'blue', 'knight', 'A1');
-  const a = put(e, 'blue', 'archer', 'B1');
+test('이동 시간: 어떤 캐릭터든 10초 동안 이동하고, 그 시간이 지나면 스스로 도착한다', () => {
+  assert.equal(MOVE, 10);
+  // 카드마다 다르지 않다
+  const units = book().list().filter((c) => c.kind === 'unit');
+  assert.ok(units.length >= 14);
+  for (const c of units) {
+    const e = battle([c.id], []);
+    e.play('blue', c.id, 'A1');
+    assert.deepEqual([e.state.units[0].card, e.state.units[0].st, e.state.units[0].left], [c.id, 'moving', 10], c.name);
+    run(e, 9.9);
+    assert.equal(e.state.units[0].st, 'moving', c.name);
+    run(e, 0.1);
+    assert.deepEqual([e.state.units[0].st, e.state.units[0].left], ['fight', 0], c.name);
+  }
+  // 캐릭터마다 낸 때부터 따로 센다. 통에서 나온 바바리안도 10초다. 관리자 화면에는 남은 초가 올림으로 보인다
+  const e = battle(['knight', 'archer'], ['barbbarrel']);
+  const seen = (team) => e.rowsFor(team).filter((r) => r.kind === 'unit').map((r) => [r.name, r.st, r.left]);
+  e.play('blue', 'knight', 'A1');
+  run(e, 4);
+  e.play('blue', 'archer', 'B1');
+  e.play('red', 'barbbarrel', 'C3');
+  assert.deepEqual(seen('blue'), [['기사', 'moving', 6], ['아처', 'moving', 10]]);
+  assert.deepEqual(seen('red'), [['바바리안', 'moving', 10]]);
+  run(e, 5.5);
+  assert.deepEqual(seen('blue'), [['기사', 'moving', 1], ['아처', 'moving', 5]]);
+  run(e, 0.5);
+  assert.deepEqual(seen('blue'), [['기사', 'fight', 0], ['아처', 'moving', 4]]);
+  run(e, 4);
+  assert.deepEqual([...seen('blue'), ...seen('red')], [['기사', 'fight', 0], ['아처', 'fight', 0], ['바바리안', 'fight', 0]]);
+});
+
+test('이동 시간은 일시정지 중에는 흐르지 않고, 저장했다 되살려도, 서버가 느려져도 그대로 이어진다', () => {
+  const e = battle(['knight'], []);
+  e.play('blue', 'knight', 'A1');
+  run(e, 3);
+  e.pause(true, '시험');
+  run(e, 30);
+  assert.ok(Math.abs(e.state.units[0].left - 7) < 1e-6);
+  const again = make({ state: JSON.parse(JSON.stringify(e.state)) });
+  again.pause(false);
+  again.tick(3.5); // 0.1초씩이 아니라 한꺼번에 지나가도 같다
+  assert.equal(again.state.units[0].st, 'moving');
+  assert.ok(Math.abs(again.state.units[0].left - 3.5) < 1e-6);
+  again.tick(3.5);
+  assert.deepEqual([again.state.units[0].st, again.state.units[0].left], ['fight', 0]);
+});
+
+test('출격 취소: 이동 중인 우리 팀 캐릭터만 전장에서 뺀다', () => {
+  const e = battle(['knight', 'archer'], ['prince']);
+  e.play('blue', 'knight', 'A1');
+  const k = `u${e.state.units[0].uid}`;
   const p = put(e, 'red', 'prince', 'A4');
-  assert.deepEqual([k, a, p].map((r) => unit(e, r).dev), [1, 3, 4]); // 2번은 꺼져 있다
-  assert.deepEqual([e.state.perf[3].card, e.state.perf[3].team, e.state.perf[4].team], ['archer', 'blue', 'red']);
-  // 죽고 복귀한 장치는 차례가 맨 뒤로 간다
-  while (unit(e, k)) e.special('blue', p, 'charge', k);
-  e.button(1);
-  assert.deepEqual([e.state.perf[1].st, e.state.perf[1].card], ['idle', undefined]);
-  const v = put(e, 'blue', 'valkyrie', 'C1');
-  assert.equal(unit(e, v).dev, 5);
-  // 장치가 고장 나면 맡은 캐릭터를 다른 장치로 옮긴다
-  rejects(() => e.moveDevice(6), /맡고 있는 장치가 아닙니다/);
-  assert.equal(e.moveDevice(5), 6);
-  assert.deepEqual([unit(e, v).dev, e.state.perf[6].st, e.state.perf[6].card, e.state.perf[5].st], [6, 'fight', 'valkyrie', 'idle']);
-  e.attack('blue', p, v, true);
-  run(e, 1.5);
-  assert.ok(unit(e, v).hp < 1907); // 옮긴 뒤에도 그대로 싸운다
-  // 쉬는 장치가 하나도 없으면 캐릭터를 낼 수 없다
-  for (const d of e.devs) off.add(d);
-  e.state.teams.red.elixir = 10;
-  assert.match(e.blockReason('red', 'giant'), /쉬고 있는 손목 장치가 없습니다/);
-  rejects(() => e.moveDevice(6), /쉬고 있는 손목 장치가 없습니다/);
+  rejects(() => e.cancel('red', k), /우리 팀 캐릭터가 아닙니다/);
+  rejects(() => e.cancel('blue', 'u999'), /우리 팀 캐릭터가 아닙니다/);
+  rejects(() => e.cancel('blue', 't:blue:king'), /우리 팀 캐릭터가 아닙니다/);
+  rejects(() => e.cancel('red', p), /이동 중인 캐릭터만/); // 도착한 뒤에는 뺄 수 없다
+  e.cancel('blue', k);
+  assert.deepEqual(e.state.units.map((u) => u.card), ['prince']);
+  // 뺀 캐릭터는 손패에 돌아오면 다시 낼 수 있다
+  e.state.teams.blue.hand[0] = 'knight';
+  e.state.teams.blue.elixir = 10;
+  assert.equal(e.blockReason('blue', 'knight'), null);
+});
+
+test('손목 장치와 관련된 것은 남아 있지 않다', () => {
+  for (const key of ['deviceCount', 'deviceLostSec', 'arriveWarnSec', 'dangerRatio', 'hitBuzzGapSec']) assert.equal(key in settings, false, key);
+  for (const c of defaults.cards) assert.deepEqual(Object.keys(c).filter((k) => k === 'no' || k === 'slot'), [], c.name);
+  const e = battle(['knight'], []);
+  e.play('blue', 'knight', 'A1');
+  assert.deepEqual([e.state.v, 'perf' in e.state, 'rested' in e.state, 'dev' in e.state.units[0]], [3, false, false, false]);
+  for (const name of ['button', 'arrive', 'recall', 'moveDevice']) assert.equal(typeof e[name], 'undefined', name);
 });
 
 test('고블린통은 상대 진영에도 놓을 수 있고, 다른 캐릭터는 자기 진영에만 놓는다', () => {
@@ -189,16 +249,22 @@ test('고블린통은 상대 진영에도 놓을 수 있고, 다른 캐릭터는
   rejects(() => r.play('red', 'log', 'Z9'), /없는 칸/);
 });
 
-test('이동 중에는 공격하지도 공격받지도 않는다', () => {
-  const e = battle(['knight'], ['pekka']);
+test('이동 중에는 공격하지도 공격받지도 않는다. 도착하면 된다', () => {
+  const e = battle(['knight'], ['pekka', 'arrows']);
   e.play('blue', 'knight', 'A3');
   const k = `u${e.state.units[0].uid}`;
   const p = put(e, 'red', 'pekka', 'A4');
   rejects(() => e.attack('blue', p, k, true), /공격받을 수 없는/);
   rejects(() => e.attack('red', k, p, true), /공격할 수 없는/);
-  e.arrive('blue', k);
+  e.state.teams.red.elixir = 10;
+  e.play('red', 'arrows', 'A3');
+  rejects(() => e.spellHit('blue', e.state.spells[0].sid, k), /맞을 수 없는/); // 마법도 맞지 않는다
+  const row = e.rowsFor('blue').find((r) => r.ref === k);
+  assert.deepEqual([row.st, row.atk, row.sp, row.spell], ['moving', [], [], []]); // 관리자 화면에 공격 버튼이 없다
+  run(e, MOVE);
   e.attack('blue', p, k, true);
-  assert.equal(e.state.links.length, 1);
+  e.attack('red', k, p, true);
+  assert.equal(e.state.links.length, 2);
 });
 
 test('공격 대상 규칙: 아처는 베이비드래곤을 공격할 수 있다', () => {
@@ -263,7 +329,6 @@ test('같은 순간의 피해는 한꺼번에: 서로 동시에 쓰러진다', (
   e.tick(0.1);
   assert.equal(e.state.units.length, 0);
   assert.equal(e.state.links.length, 0);
-  assert.deepEqual([e.state.perf[1].st, e.state.perf[2].st], ['dead', 'dead']);
 });
 
 test('특수 공격과 마법은 관리자가 누른 대상에 들어간다', () => {
@@ -303,7 +368,7 @@ test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통
   const barrel = e.state.spells.at(-1).sid;
   rejects(() => e.spellHit('blue', barrel, 't:blue:a'), /피해를 주지/);
   const barb = e.state.units.at(-1);
-  assert.deepEqual([barb.card, barb.team, barb.st, barb.tile, barb.hp, e.state.perf[barb.dev].card], ['barbarian', 'red', 'moving', 'C3', 716, 'barbarian']);
+  assert.deepEqual([barb.card, barb.team, barb.st, barb.left, barb.tile, barb.hp], ['barbarian', 'red', 'moving', MOVE, 'C3', 716]);
 });
 
 test('건물: 수명에 맞춰 줄고, 뇌전탑은 공격한다', () => {
@@ -321,7 +386,7 @@ test('건물: 수명에 맞춰 줄고, 뇌전탑은 공격한다', () => {
   assert.equal(e.state.buildings.length, 0);
 });
 
-test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 장치는 적지 않아도 자동으로 맡는다', () => {
+test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 다시 켜도 남고, 전장에 나온다', () => {
   const c = book();
   const wizard = { name: '마법사', elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all', area: true };
   const bad = (cards, re) => assert.throws(() => c.addMany(JSON.stringify({ cards })), re);
@@ -339,15 +404,17 @@ test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 
 
   assert.deepEqual(c.addMany(JSON.stringify({ cards: [wizard, { name: '미니언', slot: 11, elixir: 3, hp: 252, damage: 107, attackSec: 1, targets: '모두', flying: true }] })), { added: 2, replaced: 0, changed: [] });
   const w = c.list().find((x) => x.name === '마법사');
-  assert.equal('slot' in c.get('x2'), false); // 예전 양식의 slot 은 받아 주되 쓰지 않는다
-  assert.deepEqual([w.id, w.no, w.kind, w.rarity, c.get('x2').targets, c.get('x2').flying], ['x1', 23, 'unit', 'C', 'all', true]);
+  assert.equal('slot' in c.get('x2'), false); // 예전 양식의 slot(손목 장치 번호)은 받아 주되 버린다
+  assert.deepEqual([w.id, w.kind, w.rarity, c.get('x2').targets, c.get('x2').flying], ['x1', 'unit', 'C', 'all', true]);
   c.edit('x1', { hp: 800 });
   assert.equal(c.get('x1').hp, 800);
   assert.deepEqual(c.addMany([{ ...wizard, hp: 700 }]), { added: 0, replaced: 1, changed: ['x1'] });
-  assert.deepEqual([c.get('x1').hp, c.get('x1').no, c.added.length], [700, 23, 2]);
+  assert.deepEqual([c.get('x1').hp, c.get('x1').id, c.added.length], [700, 'x1', 2]);
 
-  // 다시 켜도 남고, 전장에서는 쉬고 있는 장치가 맡는다. 다른 캐릭터도 이어서 낼 수 있다.
-  const again = new CardBook(defaults, c.edits, JSON.parse(JSON.stringify(c.added)));
+  // 다시 켜도 남는다. 예전 저장본에 남은 장치용 번호(no, slot)는 버린다. 전장에도 다른 캐릭터처럼 나온다.
+  const saved = JSON.parse(JSON.stringify(c.added)).map((x, i) => ({ ...x, no: 23 + i, slot: 11 + i }));
+  const again = new CardBook(defaults, c.edits, saved);
+  assert.deepEqual(again.added.map((x) => [x.id, x.name, 'no' in x, 'slot' in x]), [['x1', '마법사', false, false], ['x2', '미니언', false, false]]);
   const e = new Engine({ cards: again, settings, today: () => '2026-12-20' });
   e.ready('blue');
   e.ready('red');
@@ -362,7 +429,7 @@ test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 
   e.deploy('red', true);
   e.play('blue', 'x1', 'B2');
   const u = e.state.units.at(-1);
-  assert.deepEqual([u.card, u.dev, u.hp, e.state.perf[1].st, e.unitName('x1')], ['x1', 1, 700, 'moving', '마법사']);
+  assert.deepEqual([u.card, u.st, u.left, u.hp, e.unitName('x1')], ['x1', 'moving', MOVE, 700, '마법사']);
   assert.equal(e.blockReason('blue', 'musketeer'), null);
 
   again.remove('x2');
@@ -371,7 +438,8 @@ test('JSON으로 추가한 캐릭터: 검사하고, 같은 이름은 바꾸고, 
 });
 
 test('왕 타워가 무너지면 즉시 끝난다', () => {
-  const e = battle(['pekka'], []);
+  const results = [];
+  const e = battle(['pekka'], [], { onResult: (r) => results.push(r) });
   const p = put(e, 'blue', 'pekka', 'A3');
   e.state.towers.red.king.hp = 800;
   e.attack('red', p, 't:red:king', true);
@@ -379,6 +447,7 @@ test('왕 타워가 무너지면 즉시 끝난다', () => {
   assert.equal(e.state.phase, 'result');
   assert.deepEqual([e.state.result.winner, e.state.result.how, e.state.result.crowns.blue], ['blue', 'king', 3]);
   assert.deepEqual([e.state.tally.blue, e.state.tally.games], [1, 1]);
+  assert.deepEqual(results.map((r) => [r.winner, r.how]), [['blue', 'king']]); // 결과가 나오면 한 번 알린다 (기록용)
   assert.equal(e.state.units.length, 0);
   e.confirmResult('blue');
   assert.equal(e.state.phase, 'result');
@@ -417,14 +486,39 @@ test('되돌리기: 공격 켜기·끄기, 피해, 최근 10개', () => {
   rejects(() => e.undo('red'), /없습니다/); // 레드 담당은 넣은 입력이 없다
   unit(e, k).hp = 500;
   e.special('blue', p, 'charge', k);
-  assert.equal(e.state.perf[1].st, 'dead');
+  assert.equal(unit(e, k), undefined);
   e.undo('blue');
-  assert.deepEqual([unit(e, k).hp, e.state.perf[1].st], [500, 'fight']);
+  assert.deepEqual([unit(e, k).hp, unit(e, k).st], [500, 'fight']); // 이 입력으로 죽은 캐릭터가 살아난다
   Object.assign(e.state.towers.blue.king, { hp: 99999, max: 99999 });
   for (let i = 0; i < 12; i++) e.special('blue', p, 'charge', 't:blue:king');
   assert.equal(e.state.undo.length, settings.undoKeep);
   e.undo('blue');
   assert.equal(e.state.towers.blue.king.hp, 99999 - 783 * 11);
+});
+
+test('되돌리기로 되살릴 때: 그 사이 같은 캐릭터가 다시 나왔거나 우리 팀 자리가 찼으면 되살리지 않는다', () => {
+  const dead = () => {
+    const e = battle(['knight', 'archer', 'valkyrie', 'musketeer'], ['prince']);
+    const k = put(e, 'blue', 'knight', 'A3');
+    const p = put(e, 'red', 'prince', 'A4');
+    unit(e, k).hp = 500;
+    e.special('blue', p, 'charge', k);
+    assert.equal(unit(e, k), undefined);
+    return [e, k];
+  };
+  // 죽은 뒤 같은 캐릭터를 다시 냈으면 둘이 되지 않는다
+  let [e, k] = dead();
+  e.state.teams.blue.hand[0] = 'knight';
+  e.state.teams.blue.elixir = 10;
+  e.play('blue', 'knight', 'B1');
+  assert.match(e.undo('blue'), /프린스 돌진 → 기사/);
+  assert.deepEqual(e.state.units.filter((u) => u.card === 'knight').map((u) => [u.tile, u.st]), [['B1', 'moving']]);
+  // 죽은 뒤 우리 팀 자리가 다 찼으면 네 번째로 들어오지 않는다
+  [e, k] = dead();
+  for (const [c, tile] of [['archer', 'A1'], ['valkyrie', 'B1'], ['musketeer', 'C1']]) put(e, 'blue', c, tile);
+  e.undo('blue');
+  assert.equal(unit(e, k), undefined);
+  assert.equal(e.state.units.filter((u) => u.team === 'blue').length, settings.maxUnits);
 });
 
 test('일시정지하면 모두 멈추고, 저장했다 되살려도 이어진다', () => {

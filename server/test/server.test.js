@@ -8,10 +8,20 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const WebSocket = require('ws');
 const { start } = require('../src/main');
+const { Engine } = require('../src/game/engine');
+const { CardBook } = require('../src/game/cards');
 const settings = require('../defaults/settings.json');
+const defaults = require('../defaults/cards.json');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'chukjie-'));
-const boot = (dataDir = tmp()) => start({ port: 0, dataDir, quiet: true, saveMs: 50 });
+// 시험에서는 이동 시간을 10초에서 2초로 줄인다. data 폴더에 settings.json을 두면 기본 설정을 덮어쓴다.
+// custom 이 null 이면 기본 설정 그대로 켠다.
+const MOVE = 2;
+function boot(dataDir = tmp(), custom = { moveSec: MOVE }) {
+  const file = path.join(dataDir, 'settings.json');
+  if (custom && !fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(custom));
+  return start({ port: 0, dataDir, quiet: true, saveMs: 50 });
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function screen(port, hello) {
@@ -30,7 +40,7 @@ async function screen(port, hello) {
   s.raw = (c, a, id) => new Promise((done) => { waiting.set(id, [...(waiting.get(id) ?? []), done]); ws.send(JSON.stringify({ t: 'cmd', id, c, a })); });
   s.cmd = (c, a = {}) => s.raw(c, a, crypto.randomUUID());
   s.ok = async (c, a) => { const r = await s.cmd(c, a); assert.equal(r.ok, true, `${c}: ${r.reason}`); return r.data; };
-  s.until = async (fn, what = '') => { for (let i = 0; i < 100; i++) { if (fn(s.state)) return; await sleep(30); } assert.fail(`기다리다 끝남: ${what}`); };
+  s.until = async (fn, what = '', tries = 100) => { for (let i = 0; i < tries; i++) { if (fn(s.state)) return; await sleep(30); } assert.fail(`기다리다 끝남: ${what}`); };
   s.hello(hello);
   await s.until((st) => st.phase, 'full');
   return s;
@@ -71,7 +81,7 @@ const deal = (app, team, hand) => Object.assign(app.engine.state.teams[team], { 
 test('화면에 필요한 파일만 열린다', async () => {
   const app = await boot();
   const get = (url) => fetch(`http://127.0.0.1:${app.port}${url}`);
-  for (const url of ['/', '/blue', '/red/battle', '/admin/cards', '/tv', '/devices']) {
+  for (const url of ['/', '/blue', '/red/battle', '/admin/cards', '/tv']) {
     const r = await get(url);
     assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('cache-control')], [200, 'text/html; charset=utf-8', 'no-cache'], url);
   }
@@ -84,7 +94,7 @@ test('화면에 필요한 파일만 열린다', async () => {
   assert.match(guest.state.build, /^[0-9a-f]{12}$/); // 화면 파일이 바뀌면 달라지는 값. 열려 있던 화면이 이것을 보고 새로 고친다
   assert.match(await (await get('/manifest.json')).text(), /"display": "standalone"/);
   await guest.ok('pin.set', { pin: '1234' });
-  for (const url of ['/server.js', '/auth.json', '/data/auth.json', '/photos/../auth.json', '/photos/%2e%2e/auth.json', '/..%2fserver/src/main.js', '/../server/data/auth.json', '/src/main.js', '/state.json', '/blue/nope', '/vendor/../../server/package.json']) {
+  for (const url of ['/server.js', '/auth.json', '/data/auth.json', '/photos/../auth.json', '/photos/%2e%2e/auth.json', '/..%2fserver/src/main.js', '/../server/data/auth.json', '/src/main.js', '/state.json', '/blue/nope', '/vendor/../../server/package.json', '/devices', '/screens/devices.js']) {
     assert.equal((await get(url)).status, 404, url);
   }
   guest.ws.close();
@@ -116,8 +126,8 @@ test('PIN: 처음에 정하고, 해시로 저장하고, 5번 틀리면 잠긴다
 test('한 판: 준비 → 드래프트 → 전투 → 결과 → 대기', async () => {
   const app = await boot();
   const t = await table(app);
-  await t.blue.until((s) => s.devices.ok === settings.deviceCount, '가짜 장치 모두 연결');
   assert.equal(t.blue.state.online.red, true);
+  assert.equal('devices' in t.blue.state, false); // 손목 장치 상태는 더 보내지 않는다
   await toBattle(app, t);
   assert.equal(t.blue.state.my.deck.length, 8);
   assert.equal(t.tv.state.my, undefined); // TV에는 손패가 가지 않는다
@@ -129,13 +139,15 @@ test('한 판: 준비 → 드래프트 → 전투 → 결과 → 대기', async 
   await t.red.ok('play', { card: 'babydragon', tile: 'B4' });
   app.engine.state.teams.red.elixir = 10;
   assert.match((await t.red.cmd('play', { card: 'pekka', tile: 'A2' })).reason, /자기 진영/);
-  await t.tv.until((s) => s.units.length === 2 && s.units.every((u) => u.st === 'moving'), '이동 중');
-  // 아처는 손목 버튼으로(먼저 나와 1번 장치가 맡았다), 베이비드래곤은 관리자가 대신 도착 처리
-  await t.adminBlue.ok('dev.fake', { dev: 1, action: 'press' });
+  // 캐릭터는 이동 중으로 나오고, 남은 초가 모든 화면에 간다. 이동 중에는 공격할 수 없다
+  await t.tv.until((s) => s.units.length === 2 && s.units.every((u) => u.st === 'moving' && u.left >= 1 && u.left <= MOVE), '이동 중');
   const dragon = t.tv.state.units.find((u) => u.card === 'babydragon');
-  await t.adminRed.ok('arrive', { ref: dragon.ref });
-  await t.tv.until((s) => s.units.every((u) => u.st === 'fight'), '도착');
   const archer = t.tv.state.units.find((u) => u.card === 'archer');
+  assert.deepEqual(Object.keys(dragon).sort(), ['card', 'hp', 'left', 'max', 'ref', 'st', 'team', 'tile']);
+  assert.match((await t.adminRed.cmd('attack', { a: archer.ref, t: dragon.ref, on: true })).reason, /공격받을 수 없는/);
+  // 도착 버튼도, 관리자의 도착 처리도 없다. 이동 시간이 지나면 스스로 도착한다
+  for (const c of ['arrive', 'recall', 'dev.find', 'dev.resend', 'dev.move', 'dev.arrive', 'dev.fake']) assert.match((await t.adminRed.cmd(c, { ref: dragon.ref, dev: 1 })).reason, /없는 명령/, c);
+  await t.tv.until((s) => s.units.every((u) => u.st === 'fight' && u.left === 0), '도착', 300);
 
   // 권한: 플레이어는 공격을 켤 수 없고, 관리자는 자기 담당 팀이 받는 공격만 다룬다
   assert.match((await t.blue.cmd('attack', { a: archer.ref, t: dragon.ref, on: true })).reason, /관리자/);
@@ -181,7 +193,7 @@ test('한 판: 준비 → 드래프트 → 전투 → 결과 → 대기', async 
 
 test('전투 중 서버가 꺼졌다 켜지면 일시정지 상태로 이어간다', async () => {
   const dir = tmp();
-  const app = await boot(dir);
+  const app = await boot(dir, { moveSec: 5 });
   const t = await table(app);
   await toBattle(app, t);
   deal(app, 'blue', ['knight', 'archer', 'log', 'fireball']);
@@ -196,13 +208,18 @@ test('전투 중 서버가 꺼졌다 켜지면 일시정지 상태로 이어간�
 
   const again = await boot(copy);
   const tv = await screen(again.port, { role: 'tv' });
-  assert.deepEqual([tv.state.phase, tv.state.paused, tv.state.units[0].card, tv.state.units[0].tile], ['battle', true, 'knight', 'C2']);
+  const knight = tv.state.units[0];
+  assert.deepEqual([tv.state.phase, tv.state.paused, knight.card, knight.tile, knight.st], ['battle', true, 'knight', 'C2', 'moving']);
+  assert.ok(knight.left >= 3 && knight.left <= 4, `남은 이동 시간 ${knight.left}`); // 5초 가운데 1.3초쯤 지났다
   assert.match(tv.state.pauseReason, /다시 켜졌습니다/);
   assert.ok(Math.abs(tv.state.time - Math.ceil(before.timeLeft)) <= 1);
+  await sleep(400);
+  assert.equal(tv.state.units[0].left, knight.left); // 멈춰 있는 동안에는 이동 시간도 흐르지 않는다
   const admin = await screen(again.port, { role: 'admin', team: 'blue', token: t.token }); // 로그인도 이어진다
   await admin.ok('pause', { on: false });
   const at = tv.state.time;
   await tv.until((s) => s.time < at, '시간이 다시 흐름');
+  await tv.until((s) => s.units[0].left < knight.left, '이동 시간이 다시 흐름');
   tv.ws.close(); admin.ws.close();
   await again.close();
 });
@@ -211,7 +228,7 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   const dir = tmp();
   const app = await boot(dir);
   const t = await table(app);
-  const admin = await screen(app.port, { role: 'admin', token: t.token, page: 'cards' });
+  const admin = await screen(app.port, { role: 'admin', token: t.token });
   const png = (w, h) => { const b = Buffer.alloc(64); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b.toString('base64'); };
   assert.match((await t.blue.cmd('spec', { card: 'knight', values: { hp: 1 } })).reason, /로그인/);
   assert.match((await admin.cmd('spec', { card: 'knight', photo: Buffer.from('<script>alert(1)</script>'.repeat(4)).toString('base64') })).reason, /PNG, JPG, WebP/);
@@ -235,7 +252,7 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   assert.match((await admin.cmd('cards.add', { text: file.replace('754', '0') })).reason, /마법사.*hp/);
   assert.deepEqual((await admin.ok('cards.add', { text: file })), { added: 1, replaced: 0 });
   assert.match((await admin.ok('cards.example')).text, /"cards"/);
-  await t.tv.until((s) => s.cards.some((c) => c.id === 'x1' && c.name === '마법사' && c.added && !('slot' in c)), '추가한 캐릭터가 모든 화면에');
+  await t.tv.until((s) => s.cards.some((c) => c.id === 'x1' && c.name === '마법사' && c.added && !('slot' in c) && !('no' in c)), '추가한 캐릭터가 모든 화면에');
   await admin.ok('cards.add', { text: file.replace('마법사', '지울 사람') });
   await admin.ok('spec', { card: 'x2', photo: png(300, 400) });
   await admin.ok('cards.remove', { card: 'x2' });
@@ -253,34 +270,77 @@ test('사진과 스펙: 서버가 형식을 검사하고, 대기 중에만 바�
   await again.close();
 });
 
-test('손목 장치 관리: 끊김, 찾기, 자동 배정, 다른 장치로 옮기기', async () => {
+test('출격 취소는 그 팀 담당 관리자만, 이동 중일 때만. 고블린통은 상대 진영에 놓는다', async () => {
   const app = await boot();
   const t = await table(app);
-  const dev = await screen(app.port, { role: 'admin', token: t.token, page: 'devices' });
-  await dev.until((s) => s.devs.list.length === settings.deviceCount && s.devs.list.every((d) => d.status === 'ok' && d.fake && d.name === null), '모두 연결');
-  assert.deepEqual([dev.state.devs.relay.mode, dev.state.devices], ['fake', { ok: settings.deviceCount, total: settings.deviceCount }]);
-  await dev.ok('dev.find', { dev: 3 });
-  await dev.until((s) => s.devs.list[2].vibe === 6, '찾기 진동');
-  // 꺼진 장치는 건너뛰고, 쉬고 있는 다음 장치가 캐릭터를 맡는다
-  await dev.ok('dev.fake', { dev: 1, action: 'power' });
-  app.wrists.devs.get(1).seen = -1e9;
-  await dev.until((s) => s.devs.list[0].status === 'lost' && s.adm.dev[0] === 'lost', '끊김');
   await toBattle(app, t);
   deal(app, 'blue', ['knight', 'goblinbarrel', 'log', 'arrows']);
   await t.blue.ok('play', { card: 'knight', tile: 'A1' });
-  await dev.until((s) => s.devs.list[1].name === '기사' && s.devs.list[1].team === 'blue' && s.devs.list[1].st === 'moving' && s.devs.list[1].sent.screen === 2, '2번 장치가 기사를 맡음');
-  await t.adminBlue.until((s) => s.adm.rows.some((r) => r.card === 'knight' && r.dev === 2), '관리자 화면에 장치 ID');
-  assert.match((await dev.cmd('dev.move', { dev: 5 })).reason, /맡고 있는 장치가 아닙니다/);
-  assert.deepEqual(await dev.ok('dev.move', { dev: 2 }), { dev: 3 });
-  await dev.until((s) => s.devs.list[2].name === '기사' && s.devs.list[1].name === null && s.devs.list[2].shown?.screen === 2, '3번 장치로 옮김');
-  await dev.ok('dev.fake', { dev: 3, action: 'press' });
-  await dev.until((s) => s.devs.list[2].st === 'fight', '도착 버튼');
-  // 고블린통은 상대 진영에 놓을 수 있다
+  await t.adminBlue.until((s) => s.adm.rows.some((r) => r.card === 'knight' && r.st === 'moving' && r.left >= 1 && r.left <= MOVE), '관리자 화면에 이동 중과 남은 초');
+  const knight = t.adminBlue.state.adm.rows.find((r) => r.card === 'knight');
+  assert.deepEqual(['dev' in knight, 'late' in knight, 'back' in t.adminBlue.state.adm, 'dev' in t.adminBlue.state.adm], [false, false, false, false]);
+  assert.match((await t.blue.cmd('cancel', { ref: knight.ref })).reason, /로그인/);
+  assert.match((await t.adminRed.cmd('cancel', { ref: knight.ref })).reason, /우리 팀/);
+  await t.adminBlue.ok('cancel', { ref: knight.ref });
+  await t.tv.until((s) => s.units.length === 0, '출격 취소');
+  // 고블린통은 상대 진영에 놓을 수 있다. 도착한 뒤에는 출격을 취소할 수 없다
   assert.equal(t.blue.state.cards.find((c) => c.id === 'goblinbarrel').anywhere, true);
+  app.engine.state.teams.blue.elixir = 10;
   await t.blue.ok('play', { card: 'goblinbarrel', tile: 'C5' });
-  await t.tv.until((s) => s.units.some((u) => u.card === 'goblinbarrel' && u.tile === 'C5'), '상대 진영의 고블린통');
-  dev.ws.close();
+  await t.tv.until((s) => s.units.some((u) => u.card === 'goblinbarrel' && u.tile === 'C5' && u.st === 'fight'), '상대 진영의 고블린통이 도착', 300);
+  assert.match((await t.adminBlue.cmd('cancel', { ref: t.tv.state.units[0].ref })).reason, /이동 중인 캐릭터만/);
   await done(app, t);
+});
+
+test('엘릭서: 화면에 보이는 값으로 낼 수 있는 카드는 잠기지 않고 실제로도 나간다', async () => {
+  const app = await boot();
+  const t = await table(app);
+  await toBattle(app, t);
+  app.engine.state.chargeSec = 1e300; // 엘릭서가 더 차지 않게 세워 둔다
+  deal(app, 'blue', ['knight', 'pekka', 'log', 'fireball']);
+  app.engine.state.teams.blue.elixir = 2.9999999999999933; // 0.1초씩 더해 3이 됐을 때 실제로 나오는 값
+  await t.blue.until((s) => s.my.elixir === 3 && s.my.hand[0]?.id === 'knight', '엘릭서 3.0');
+  const why = '엘릭서가 부족합니다';
+  assert.deepEqual(t.blue.state.my.hand.map((h) => [h.id, h.lock]), [['knight', null], ['pekka', why], ['log', null], ['fireball', why]]);
+  assert.equal((await t.blue.cmd('play', { card: 'pekka', tile: 'B1' })).reason, why);
+  await t.blue.ok('play', { card: 'knight', tile: 'A1' });
+  await t.blue.until((s) => s.my.elixir === 0 && s.my.hand.every((h) => h.lock === why), '엘릭서 0');
+  assert.equal(app.engine.state.teams.blue.elixir, 0);
+  await done(app, t);
+});
+
+test('손목 장치를 쓰던 예전 저장본: 대기 중이면 전적만 남기고, 경기 중이면 처음부터 시작한다', async () => {
+  const tally = { date: '2026-12-21', blue: 2, red: 1, games: 3 };
+  const old = (change) => {
+    const dir = tmp();
+    const state = new Engine({ cards: new CardBook(defaults), settings }).state;
+    Object.assign(state, { v: 2, rested: 9, tally, perf: { 1: { st: 'fight', uid: 5, team: 'blue', card: 'knight', at: 3 }, 2: { st: 'idle', at: 0 } } });
+    state.units = [{ uid: 5, team: 'blue', card: 'knight', tile: 'A1', st: 'fight', dev: 1, hp: 100, max: 1766, swings: 0, hits: 0 }];
+    change(state);
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
+    return dir;
+  };
+  const dir = old((s) => delete s.v); // 맨 처음 형식에는 v 가 없었다
+  const lobby = await boot(dir, null);
+  let s = lobby.engine.state;
+  assert.deepEqual([s.v, s.phase, s.tally, s.units, 'perf' in s, 'rested' in s], [3, 'lobby', tally, [], false, false]);
+  assert.equal(lobby.engine.settings.moveSec, 10); // 설정 파일을 따로 두지 않으면 이동 시간은 10초다
+  await lobby.close();
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+  assert.deepEqual([saved.v, 'perf' in saved, saved.tally], [3, false, tally]); // 저장 파일도 새 형식이 된다
+
+  const battle = await boot(old((st) => Object.assign(st, { phase: 'battle' })), null);
+  s = battle.engine.state;
+  assert.deepEqual([s.v, s.phase, s.tally.games, s.units, 'perf' in s], [3, 'lobby', 0, [], false]);
+  // 기본 설정(이동 10초)으로 한 판을 열어 카드를 내면 남은 초가 10부터 줄어든다
+  const t = await table(battle);
+  await toBattle(battle, t);
+  deal(battle, 'blue', ['knight', 'archer', 'log', 'arrows']);
+  await t.blue.ok('play', { card: 'knight', tile: 'A1' });
+  await t.tv.until((st) => st.units[0]?.st === 'moving' && st.units[0].left === 10, 'TV에 남은 10초');
+  await t.tv.until((st) => st.units[0].left === 9, '9초', 80);
+  assert.equal(t.tv.state.units[0].st, 'moving');
+  await done(battle, t);
 });
 
 test('전투 중 담당 관리자 화면이 끊기면 스스로 멈춘다', async () => {

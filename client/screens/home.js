@@ -8,7 +8,6 @@ const CHOICES = [
   ['/admin/red', '레드 담당 관리자', 'gry', 410, 620, 330, 140],
   ['/admin/cards', '카드 관리', 'y', 60, 790, 330, 140],
   ['/tv', 'TV 화면', 'gre', 410, 790, 330, 140],
-  ['/devices', '손목 장치 관리', 'gry', 60, 960, 680, 100],
 ];
 
 export function Home() {

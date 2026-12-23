@@ -8,12 +8,9 @@
   },
   "scripts": {
     "start": "node src/main.js",
-    "test": "node --test --test-force-exit \"test/*.test.js\"",
-    "relay": "node tools/relay-check.js",
-    "relay:fake": "node tools/relay-check.js --fake"
+    "test": "node --test --test-force-exit \"test/*.test.js\""
   },
   "dependencies": {
-    "serialport": "^13.0.0",
     "ws": "^8.23.4"
   },
   "main": "src/main.js"

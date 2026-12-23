@@ -21,12 +21,8 @@
   "loadingSec": 2.5,
   "spellWindowSec": 5,
   "spellWaveGapSec": 0.4,
-  "arriveWarnSec": 20,
+  "moveSec": 10,
   "undoKeep": 10,
-  "dangerRatio": 0.25,
-  "hitBuzzGapSec": 0.5,
-  "deviceLostSec": 6,
   "adminLostSec": 5,
-  "pairs": [["minipekka", "pekka"], ["giant", "bowler"], ["hog", "barbbarrel"]],
-  "deviceCount": 14
+  "pairs": [["minipekka", "pekka"], ["giant", "bowler"], ["hog", "barbbarrel"]]
 }

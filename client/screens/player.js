@@ -75,12 +75,10 @@ export function MyCards({ team: t }) {
 }
 
 export function Loading({ team: t }) {
-  const { ok, total } = S.devices;
   return html`<${Night} />${at(0, 0, 800, 1280, '', 'background:#0a1150a8')}${at(100, 250, 600, 90, '경기장 준비 중', 'font-size:60px', 'o ctr')}
     ${['blue', 'red'].map((c, i) => at(i ? 430 : 90, 430, 280, 330, html`<svg viewBox="-60 -90 120 150" width="190" ...${raw(cardArt(i ? 'P.E.K.K.A' : '기사'))} /><div class="o" style="font-size:34px">${TN[c]}${c === t ? ' (나)' : ''}</div>`, `background:${TC[c]};border:6px solid #10131f;border-radius:26px;box-shadow:inset 0 6px 0 #fff5`, 'ctr'))}
     ${at(350, 545, 100, 90, 'VS', 'font-size:56px;color:#ffd34d', 'o ctr')}
-    ${at(130, 850, 540, 40, html`<i class="ld" style="display:block;height:100%;width:100%;background:linear-gradient(#ff9df7 50%,#d42bc8 50%)"></i>`, 'background:#0b1024;border:4px solid #10131f;border-radius:12px;overflow:hidden')}
-    ${at(100, 905, 600, 60, `손목 장치 ${ok}/${total}개 연결 확인`, `font-size:24px${ok < total ? ';color:#ffb3b8' : ''}`, 'o ctr')}`;
+    ${at(130, 850, 540, 40, html`<i class="ld" style="display:block;height:100%;width:100%;background:linear-gradient(#ff9df7 50%,#d42bc8 50%)"></i>`, 'background:#0b1024;border:4px solid #10131f;border-radius:12px;overflow:hidden')}`;
 }
 
 // 드래프트: 두 장 중 하나를 고르면 남은 카드는 상대에게 간다. 상대가 고른 카드는 서버가 보내지 않는다.

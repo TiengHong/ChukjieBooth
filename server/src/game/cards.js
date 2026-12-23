@@ -47,14 +47,13 @@ const MAX_NAME = 12;
 const TARGETS = { ground: 'ground', all: 'all', building: 'building', 지상: 'ground', 모두: 'all', 건물: 'building' };
 const RARITY = ['C', 'R', 'E', 'L', 'X'];
 const NEW_KEYS = ['name', 'elixir', 'hp', 'damage', 'attackSec', 'targets', 'area', 'flying', 'rarity'];
-const OLD_KEYS = ['slot']; // 예전 양식의 항목. 손목 장치는 이제 자동으로 배정하므로 적혀 있어도 쓰지 않는다
+const OLD_KEYS = ['slot']; // 예전 양식의 항목(손목 장치 번호). 손목 장치를 쓰지 않으므로 적혀 있어도 버린다
 const EXAMPLE = {
   설명: [
     'cards 안에 캐릭터를 원하는 만큼 적는다. 같은 이름을 다시 올리면 그 캐릭터가 새 값으로 바뀐다.',
     'name 이름(12자까지), elixir 1~10, hp 1~9999, damage 0~9999, attackSec 공격 시간 0.3~10초',
     'targets 공격 대상: ground 지상만, all 지상과 공중, building 건물과 타워만 (안 적으면 ground)',
     'area 범위 공격이면 true, flying 공중 캐릭터면 true, rarity 카드 테두리 C R E L X (안 적으면 C)',
-    '손목 장치는 적지 않는다. 캐릭터가 나올 때 쉬고 있는 장치가 자동으로 맡는다.',
   ],
   cards: [
     { name: '마법사', elixir: 5, hp: 754, damage: 281, attackSec: 1.4, targets: 'all', area: true, rarity: 'R' },
@@ -105,13 +104,13 @@ function readNewCards(text) {
 }
 
 class CardBook {
-  // edits: { 카드 id: { 항목: 값 } }, added: JSON 파일로 추가한 캐릭터 [{ id, no, name, ... }]
+  // edits: { 카드 id: { 항목: 값 } }, added: JSON 파일로 추가한 캐릭터 [{ id, name, ... }]
   constructor(defaults, edits = {}, added = []) {
     this.base = new Map(defaults.cards.map((c) => [c.id, c]));
     this.added = [];
     for (const c of Array.isArray(added) ? added : []) {
-      if (c && typeof c.id === 'string' && /^x\d+$/.test(c.id) && Number.isInteger(c.no) && !this.base.has(c.id)) {
-        const { slot, ...card } = c; // 예전 저장본에 남은 장치 번호는 버린다
+      if (c && typeof c.id === 'string' && /^x\d+$/.test(c.id) && !this.base.has(c.id)) {
+        const { slot, no, ...card } = c; // 예전 저장본에 남은 손목 장치 번호와 장치용 카드 번호는 버린다
         this.added.push(card);
         this.base.set(card.id, card);
       }
@@ -158,18 +157,14 @@ class CardBook {
       const old = next.findIndex((c) => c.name === card.name);
       if (same && old < 0) throw new Error(`${card.name}: 이미 있는 카드 이름입니다`);
       if (old >= 0) {
-        next[old] = { id: next[old].id, no: next[old].no, ...card };
+        next[old] = { id: next[old].id, ...card };
         changed.push(next[old].id);
       } else {
-        // 손목 장치로 보내는 카드 번호는 1바이트다. 기본 카드 번호 뒤의 빈 번호를 쓴다.
-        const used = new Set([...this.base.values(), ...next].map((c) => c.no));
         const ids = new Set([...this.base.keys(), ...next.map((c) => c.id)]);
-        let no = Math.max(...[...this.base.values()].filter((c) => !this.isAdded(c.id)).map((c) => c.no)) + 1;
-        while (used.has(no)) no++;
         let n = 1;
         while (ids.has(`x${n}`)) n++;
-        if (no > 255 || next.length >= MAX_ADDED) throw new Error(`추가한 캐릭터는 ${MAX_ADDED}명까지입니다`);
-        next.push({ id: `x${n}`, no, ...card });
+        if (next.length >= MAX_ADDED) throw new Error(`추가한 캐릭터는 ${MAX_ADDED}명까지입니다`);
+        next.push({ id: `x${n}`, ...card });
         fresh++;
       }
     }

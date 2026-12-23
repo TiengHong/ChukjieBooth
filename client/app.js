@@ -8,9 +8,8 @@ import { Tv } from './screens/tv.js';
 import { Pin, Menu, TeamAdmin } from './screens/admin.js';
 import { CardsAdmin } from './screens/cards-admin.js';
 import { ArenaAdmin } from './screens/arena-admin.js';
-import { Devices } from './screens/devices.js';
 
-const ADMIN = { '/admin/menu': [Menu, '관리자 메뉴', 'menu'], '/admin/cards': [CardsAdmin, '카드 관리', 'cards'], '/admin/arena': [ArenaAdmin, '경기장 사진 관리', 'arena'], '/devices': [Devices, '손목 장치 관리', 'devices'] };
+const ADMIN = { '/admin/menu': [Menu, '관리자 메뉴', 'menu'], '/admin/cards': [CardsAdmin, '카드 관리', 'cards'], '/admin/arena': [ArenaAdmin, '경기장 사진 관리', 'arena'] };
 const PLAYER = { main: [PlayerMain, '메인'], deck: [PlayerMain, '내 덱'], cards: [MyCards, '내 카드'], loading: [Loading, '로딩'], draft: [Draft, '드래프트'], battle: [Battle, '전투'], status: [Battle, 'HP 목록'], result: [Result, '결과'] };
 // 서버의 단계마다 플레이어가 있을 수 있는 화면. 첫 번째가 기본.
 const STAY = { lobby: ['main', 'cards', 'deck'], loading: ['loading'], draft: ['draft'], ready: ['battle', 'status'], battle: ['battle', 'status'], result: ['result'] };
@@ -22,9 +21,9 @@ function route(path) {
     const name = m[2] ?? 'main';
     return { path: p, name, team: m[1], View: PLAYER[name][0], title: `${TN[m[1]]} ${PLAYER[name][1]}`, hello: { role: 'player', team: m[1] } };
   }
-  if (p === '/admin') return { path: p, name: 'pin', View: Pin, title: '관리자 로그인', admin: true, hello: { role: 'admin', page: 'login' } };
-  if (p === '/admin/blue' || p === '/admin/red') return { path: p, name: 'team', team: p.slice(7), View: TeamAdmin, title: `${TN[p.slice(7)]} 담당 관리자`, admin: true, hello: { role: 'admin', team: p.slice(7), page: 'team' } };
-  if (ADMIN[p]) return { path: p, name: ADMIN[p][2], View: ADMIN[p][0], title: ADMIN[p][1], admin: true, hello: { role: 'admin', page: ADMIN[p][2] } };
+  if (p === '/admin') return { path: p, name: 'pin', View: Pin, title: '관리자 로그인', admin: true, hello: { role: 'admin' } };
+  if (p === '/admin/blue' || p === '/admin/red') return { path: p, name: 'team', team: p.slice(7), View: TeamAdmin, title: `${TN[p.slice(7)]} 담당 관리자`, admin: true, hello: { role: 'admin', team: p.slice(7) } };
+  if (ADMIN[p]) return { path: p, name: ADMIN[p][2], View: ADMIN[p][0], title: ADMIN[p][1], admin: true, hello: { role: 'admin' } };
   if (p === '/tv') return { path: p, name: 'tv', View: Tv, title: 'TV', wide: true, hello: { role: 'tv' } };
   return { path: '/', name: 'home', View: Home, title: '역할 고르기', hello: { role: 'guest' } };
 }
