@@ -377,7 +377,7 @@ test('지진은 공중에 안 들어가고 건물에는 283씩, 바바리안 통
 test('바바리안은 없다. 바바리안 통은 피해만 주는 주문이라 캐릭터 3명이 차 있어도 낼 수 있다', () => {
   const c = book();
   assert.equal(c.get('barbarian'), undefined);
-  assert.equal(c.list().length, 20);
+  assert.equal(c.list().length, 21);
   assert.deepEqual(c.list().filter((x) => x.kind === 'summon' || x.summon !== undefined).map((x) => x.id), []); // 소환되는 캐릭터가 없다
   const b = c.get('barbbarrel');
   assert.deepEqual([b.kind, b.elixir, b.damage, b.towerDamage, b.waves, b.hits], ['spell', 2, 215, 0, 1, 'ground']);
@@ -389,6 +389,29 @@ test('바바리안은 없다. 바바리안 통은 피해만 주는 주문이라 
   e.play('blue', 'barbbarrel', 'B5');
   assert.deepEqual([e.state.units.length, e.state.spells.at(-1).card, e.state.teams.blue.elixir], [3, 'barbbarrel', 8]);
   assert.ok(!e.state.teams.blue.hand.includes('barbbarrel'));
+});
+
+test('고블린 우리: 공격하지 않는 건물이다. 수명에 맞춰 줄고, 없어져도 아무도 나오지 않는다', () => {
+  const c = book().get('goblincage');
+  assert.deepEqual([c.name, c.kind, c.elixir, c.hp, c.lifetimeSec, c.damage, c.summon], ['고블린 우리', 'building', 4, 780, 20, undefined, undefined]);
+  assert.ok(settings.pairs.some((p) => p.includes('goblinbarrel') && p.includes('goblincage'))); // 고블린통과 한 판에 함께 나오지 않는다
+  const e = battle(['goblincage', 'knight', 'archer', 'valkyrie'], ['giant']);
+  for (const [id, tile] of [['knight', 'A1'], ['archer', 'B1'], ['valkyrie', 'C1']]) put(e, 'blue', id, tile);
+  e.state.teams.blue.elixir = 10;
+  assert.equal(e.blockReason('blue', 'goblincage'), null); // 건물은 3명에 세지 않는다
+  e.play('blue', 'goblincage', 'B2');
+  const cage = e.state.buildings[0];
+  assert.deepEqual([cage.card, cage.team, cage.tile, cage.hp, e.state.teams.blue.elixir], ['goblincage', 'blue', 'B2', 780, 6]);
+  const ref = `b${cage.uid}`;
+  assert.deepEqual(e.rowsFor('blue').find((r) => r.ref === ref).name, '고블린 우리');
+  const g = put(e, 'red', 'giant', 'B4');
+  assert.ok(e.rowsFor('red').every((r) => r.atk.every((a) => a.a !== ref))); // 공격자 목록에 나오지 않는다
+  rejects(() => e.attack('red', ref, g, true), /공격할 수 없는/);
+  run(e, 10);
+  assert.ok(Math.abs(e.state.buildings[0].hp - 390) < 0.01); // 20초 수명의 절반
+  run(e, 10.1);
+  assert.equal(e.state.buildings.length, 0);
+  assert.deepEqual(e.state.units.map((u) => u.card), ['knight', 'archer', 'valkyrie', 'giant']); // 싸움꾼은 나오지 않는다
 });
 
 test('기본 카드와 설정이 서로 맞는다: 없는 카드를 가리키지 않고 드래프트에 쓸 카드가 모자라지 않는다', () => {
